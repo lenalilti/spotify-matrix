@@ -36,17 +36,88 @@
 #ifndef MATRIX_PREVIEW_ENABLED
 #define MATRIX_PREVIEW_ENABLED 1
 #endif
+// Password for firmware updates over Wi-Fi (POST /update); empty disables OTA.
+#ifndef MATRIX_OTA_PASSWORD
+#define MATRIX_OTA_PASSWORD ""
+#endif
 
 // --- Behaviour (mirrors the Python script's CLI defaults) --------------------
 #ifndef MATRIX_FPS
-#define MATRIX_FPS 20
+#define MATRIX_FPS 60
 #endif
+// Samples per LED along each axis (1-4); 2 = 4 samples, smoother rotation.
+#ifndef MATRIX_SUPERSAMPLE
+#define MATRIX_SUPERSAMPLE 2
+#endif
+// Default spin speed; adjustable live from the preview page (saved in NVS).
 #ifndef MATRIX_RPM
 #define MATRIX_RPM 20
 #endif
-#ifndef MATRIX_POLL_SECONDS
-#define MATRIX_POLL_SECONDS 2
+#ifndef MATRIX_RPM_MAX
+#define MATRIX_RPM_MAX 100
 #endif
+// Record look; all adjustable live from the preview page (saved in NVS).
+// Outer lip: 1 = dark rim around the disc, 0 = none.
+#ifndef MATRIX_SHOW_RIM
+#define MATRIX_SHOW_RIM 1
+#endif
+// Track name: 0 = off, 1 = strip below, 2 = curved around disc, 3 = band over disc,
+// 4 = pop-up on song change.
+#ifndef MATRIX_TEXT_MODE
+#define MATRIX_TEXT_MODE 0
+#endif
+// Name text: 0 = "Song - Artist", 1 = song only, 2 = artist only.
+#ifndef MATRIX_TEXT_CONTENT
+#define MATRIX_TEXT_CONTENT 0
+#endif
+// Scroll speed for names too long to fit, pixels per second.
+// Name font, an index into the list on the preview page (0 = Pixel 3x5),
+// and capital letter height in pixels (3-16).
+#ifndef MATRIX_TEXT_FONT
+#define MATRIX_TEXT_FONT 0
+#endif
+#ifndef MATRIX_TEXT_PX
+#define MATRIX_TEXT_PX 5
+#endif
+// Pop-up mode: seconds the name stays up after a song change, then fade time.
+#ifndef MATRIX_TEXT_POPUP_S
+#define MATRIX_TEXT_POPUP_S 5
+#endif
+#ifndef MATRIX_TEXT_FADE_MS
+#define MATRIX_TEXT_FADE_MS 800
+#endif
+// Pop-up entrance: fade in while sliding up this many pixels.
+#ifndef MATRIX_TEXT_ENTER_MS
+#define MATRIX_TEXT_ENTER_MS 300
+#endif
+#ifndef MATRIX_TEXT_ENTER_SLIDE_PX
+#define MATRIX_TEXT_ENTER_SLIDE_PX 6
+#endif
+// Long names stay still this long before they start scrolling.
+#ifndef MATRIX_TEXT_SCROLL_DELAY_MS
+#define MATRIX_TEXT_SCROLL_DELAY_MS 500
+#endif
+#ifndef MATRIX_TEXT_SCROLL_PX_S
+#define MATRIX_TEXT_SCROLL_PX_S 16
+#endif
+// Idle screen (nothing playing): glowing blobs, their size in pixels, and
+// the base seconds between moves and between colour changes (varied 0.5x-1.5x).
+#ifndef MATRIX_IDLE_BLOBS
+#define MATRIX_IDLE_BLOBS 3
+#endif
+#ifndef MATRIX_IDLE_BLOB_RADIUS
+#define MATRIX_IDLE_BLOB_RADIUS 14
+#endif
+#ifndef MATRIX_IDLE_MOVE_S
+#define MATRIX_IDLE_MOVE_S 6
+#endif
+#ifndef MATRIX_IDLE_COLOR_S
+#define MATRIX_IDLE_COLOR_S 15
+#endif
+#ifndef MATRIX_POLL_SECONDS
+#define MATRIX_POLL_SECONDS 1
+#endif
+// Default for the preview page's test-pattern switch.
 #ifndef MATRIX_TEST_PATTERN
 #define MATRIX_TEST_PATTERN 0
 #endif
@@ -59,6 +130,8 @@
 #endif
 
 // --- Panel -------------------------------------------------------------------
+// Brightness, colour order, clock and driver below are defaults only: the
+// preview page's Panel section overrides them and saves to NVS.
 #ifndef MATRIX_PANEL_ENABLED
 #define MATRIX_PANEL_ENABLED 1
 #endif
@@ -81,6 +154,36 @@
 #endif
 #ifndef MATRIX_CLOCK_PHASE
 #define MATRIX_CLOCK_PHASE 1
+#endif
+// HUB75 clock: 8, 10, 16 or 20 MHz. Lower helps with long or noisy ribbons.
+#ifndef MATRIX_CLOCK_MHZ
+#define MATRIX_CLOCK_MHZ 10
+#endif
+// Cycles OE stays off around latch; 0 = library default. Raise for ghosting.
+#ifndef MATRIX_LATCH_BLANKING
+#define MATRIX_LATCH_BLANKING 0
+#endif
+// Which source channel feeds the panel's R, G, B inputs, e.g. "RBG".
+// Row addressing: 0 = standard 1/32 scan, 1 = 1/16 scan, 2 = 1/16 bit-swapped.
+#ifndef MATRIX_SCAN_MODE
+#define MATRIX_SCAN_MODE 0
+#endif
+// 1/16 modes only: data segment width (0 = full width, or 8/16/32).
+#ifndef MATRIX_SCAN_SEGMENT
+#define MATRIX_SCAN_SEGMENT 0
+#endif
+#ifndef MATRIX_SCAN_SWAP_HALVES
+#define MATRIX_SCAN_SWAP_HALVES 0
+#endif
+// Picture shift on the panel in pixels (-8..8), e.g. -1 if it sits one column right.
+#ifndef MATRIX_OFFSET_X
+#define MATRIX_OFFSET_X 0
+#endif
+#ifndef MATRIX_OFFSET_Y
+#define MATRIX_OFFSET_Y 0
+#endif
+#ifndef MATRIX_COLOR_ORDER
+#define MATRIX_COLOR_ORDER "RGB"
 #endif
 
 // HUB75 pins for the Waveshare ESP32-S3-RGB-Matrix board.

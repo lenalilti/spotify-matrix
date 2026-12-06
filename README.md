@@ -52,6 +52,9 @@ Secrets are compiled in from the generated, gitignored `firmware/spotify_matrix/
 ### Using it
 
 - Once on Wi-Fi, open `http://spotify-matrix.local/` (or the IP from the serial log) for a live browser preview of the panel. This works without a panel attached.
+- The preview page has a speed slider (0-100 RPM, with 33⅓/45/78 presets). The chosen speed is saved on the board and overrides `MATRIX_RPM`, which is only the starting default. Scripts can use `GET /settings` and `POST /settings` with `rpm=<value>`.
+- The **Display** section toggles the record's outer lip and shows the song name: in a strip below a smaller disc, curved around it, in a dark band across it, or as a rounded pop-up (title, artist underneath) that shows for a few seconds after each song change and fades out. Long names scroll. Pick a font (pixel fonts, or smooth Sans/Serif/Mono) and a size slider for the capital height; pixel fonts are sharpest at their native size, other sizes are anti-aliased. Accented letters lose their accents and other scripts show as `?` (ASCII fonts). API: `GET/POST /display` with `showRim`, `textMode` (0-4), `textContent` (0-2), `textFont` (index into `fonts`), `textPx` (3-16).
+- When nothing is playing, soft blobs in a 70s palette drift around the panel and slowly change colour (`MATRIX_IDLE_*` in `.env`).
 - `MATRIX_TEST_PATTERN=1` shows moving colour stripes with a white border, for checking wiring.
 - If the image is doubled or shows as half-height bands, check `MATRIX_PIN_E`. If the panel stays dark with correct wiring, try `MATRIX_DRIVER_FM6126A=1`.
 - Power the panel from its own 5 V supply (4 A or more). USB cannot drive it. Disconnect power before plugging or unplugging the HUB75 ribbon.

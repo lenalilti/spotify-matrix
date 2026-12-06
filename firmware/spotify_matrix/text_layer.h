@@ -1,0 +1,41 @@
+#pragma once
+
+#include <Arduino.h>
+
+#include <vector>
+
+// One line of text rendered once into an 8-bit coverage bitmap that
+// renderers can sample as it scrolls. Any font can be drawn at any capital
+// height: pixel fonts at their native height stay crisp, other sizes are
+// area-resampled, which anti-aliases the edges.
+class TextLayer {
+ public:
+  static constexpr int kGap = 16;           // blank pixels between scrolling repeats
+  static constexpr int kDefaultHeight = 6;  // layout height before any text is set
+  static constexpr int kMinCapPx = 3;
+  static constexpr int kMaxCapPx = 16;
+
+  static int fontCount();
+  static const char* fontName(int font);
+
+  // Rebuilds the bitmap only when an input changes; returns true if it did.
+  // capPx is the height of a capital letter in pixels.
+  bool setText(const String& utf8, uint8_t font, uint8_t capPx);
+  bool empty() const { return width_ == 0; }
+  int width() const { return width_; }
+  int height() const { return height_; }
+  int period() const { return width_ + kGap; }  // scroll distance before it repeats
+  uint8_t alpha(int u, int v) const;            // 0-255 coverage, 0 outside the bitmap
+
+ private:
+  String text_;
+  uint8_t font_ = 255;
+  uint8_t capPx_ = 0;
+  int width_ = 0;
+  int height_ = kDefaultHeight;
+  std::vector<uint8_t> alpha_;  // width_ x height_, row-major
+};
+
+// Maps UTF-8 to the fonts' ASCII: Latin accents lose their marks (é -> e),
+// typographic quotes and dashes become plain ones, anything else becomes '?'.
+String toDisplayAscii(const String& utf8);

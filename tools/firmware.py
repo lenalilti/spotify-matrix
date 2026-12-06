@@ -7,17 +7,22 @@ Usage:
     python tools/firmware.py upload    # config + compile + flash
     python tools/firmware.py monitor   # serial log
     python tools/firmware.py flash     # upload, then monitor
+    python tools/firmware.py ota       # config + compile + flash over Wi-Fi
 
 Only the standard library is used, so this runs from any Python 3.9+.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
+import uuid
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -33,12 +38,15 @@ DEFAULT_FQBN = (
     "PartitionScheme=app5M_little24M_32MB,CDCOnBoot=cdc"
 )
 DEFAULT_BAUD = "115200"
+DEFAULT_OTA_HOST = "spotify-matrix.local"
+OTA_USERNAME = "admin"
+OTA_TIMEOUT_S = 120
 
 EXPORTED_PREFIXES = ("MATRIX_", "WIFI_", "SPOTIFY_")
 # Used by this tool or the Python script only; never compiled into firmware.
-HOST_ONLY_KEYS = {"MATRIX_UPLOAD_PORT", "MATRIX_FQBN", "MATRIX_MONITOR_BAUD", "SPOTIFY_REDIRECT_URI"}
+HOST_ONLY_KEYS = {"MATRIX_UPLOAD_PORT", "MATRIX_FQBN", "MATRIX_MONITOR_BAUD", "MATRIX_OTA_HOST", "SPOTIFY_REDIRECT_URI"}
 # MATRIX_* values that must stay strings even if they look numeric.
-STRING_KEYS = {"MATRIX_HOSTNAME"}
+STRING_KEYS = {"MATRIX_HOSTNAME", "MATRIX_OTA_PASSWORD", "MATRIX_COLOR_ORDER"}
 NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 
 
@@ -124,21 +132,59 @@ def upload_port(env: dict[str, str]) -> str:
     return port
 
 
+def upload_ota(env: dict[str, str]) -> None:
+    """POST the compiled binary to the board's /update endpoint."""
+    password = env.get("MATRIX_OTA_PASSWORD")
+    if not password:
+        sys.exit("Set MATRIX_OTA_PASSWORD in .env and flash once over USB to enable Wi-Fi updates.")
+    host = env.get("MATRIX_OTA_HOST") or env.get("MATRIX_HOSTNAME", DEFAULT_OTA_HOST.split(".")[0]) + ".local"
+    binary = BUILD_DIR / f"{SKETCH_DIR.name}.ino.bin"
+
+    boundary = uuid.uuid4().hex
+    header = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="firmware"; filename="{binary.name}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    )
+    body = header.encode() + binary.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    auth = base64.b64encode(f"{OTA_USERNAME}:{password}".encode()).decode()
+    request = urllib.request.Request(
+        f"http://{host}/update",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Authorization": f"Basic {auth}",
+            "Origin": f"http://{host}",  # the board's CSRF check expects Origin == http://<Host>
+        },
+    )
+    print(f"Uploading {binary.name} ({len(body) // 1024} KB) to http://{host}/update ...")
+    try:
+        with urllib.request.urlopen(request, timeout=OTA_TIMEOUT_S) as response:
+            print(f"Board replied: {response.read().decode(errors='replace').strip()[:200]}")
+    except urllib.error.HTTPError as exc:
+        sys.exit(f"OTA failed with HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}")
+    except OSError as exc:
+        sys.exit(f"OTA failed: {exc}. Set MATRIX_OTA_HOST to the board's IP if .local names don't resolve.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["config", "build", "upload", "monitor", "flash"])
+    parser.add_argument("command", choices=["config", "build", "upload", "monitor", "flash", "ota"])
     args = parser.parse_args()
 
     env = read_env(ENV_FILE)
     fqbn = env.get("MATRIX_FQBN", DEFAULT_FQBN)
     baud = env.get("MATRIX_MONITOR_BAUD", DEFAULT_BAUD)
 
-    if args.command in {"config", "build", "upload", "flash"}:
+    if args.command in {"config", "build", "upload", "flash", "ota"}:
         write_config(env)
-    if args.command in {"build", "upload", "flash"}:
+    if args.command in {"build", "upload", "flash", "ota"}:
         run([arduino_cli(), "compile", "--fqbn", fqbn, "--build-path", str(BUILD_DIR), str(SKETCH_DIR)])
     if args.command in {"upload", "flash"}:
         run([arduino_cli(), "upload", "--fqbn", fqbn, "--input-dir", str(BUILD_DIR), "-p", upload_port(env), str(SKETCH_DIR)])
+    if args.command == "ota":
+        upload_ota(env)
     if args.command in {"monitor", "flash"}:
         run([arduino_cli(), "monitor", "-p", upload_port(env), "-c", f"baudrate={baud}"])
 

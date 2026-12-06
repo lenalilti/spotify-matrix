@@ -12,6 +12,8 @@ namespace {
 constexpr uint32_t kTaskStackBytes = 16 * 1024;
 constexpr UBaseType_t kTaskPriority = 1;
 constexpr BaseType_t kTaskCore = 0;
+// Consecutive failed polls before forcing a Wi-Fi reconnect.
+constexpr int kFailuresBeforeReconnect = 5;
 
 struct PollerContext {
   SpotifyClient* client;
@@ -33,6 +35,7 @@ void pollerTask(void* arg) {
 
   String currentKey, currentUrl;
   ArtImagePtr currentArt;
+  int consecutiveFailures = 0;
 
   for (;;) {
     uint32_t waitMs = ctx.pollMs;
@@ -41,7 +44,9 @@ void pollerTask(void* arg) {
       logStatusChange("waiting for Wi-Fi");
     } else {
       NowPlaying now;
-      switch (ctx.client->pollNowPlaying(now)) {
+      const PollResult result = ctx.client->pollNowPlaying(now);
+      consecutiveFailures = result == PollResult::kError ? consecutiveFailures + 1 : 0;
+      switch (result) {
         case PollResult::kPlaying: {
           if (now.key != currentKey || now.imageUrl != currentUrl) {
             ctx.client->closeConnection();
@@ -69,6 +74,14 @@ void pollerTask(void* arg) {
           break;
         case PollResult::kError:
           logStatusChange("poll failed (see log above)");
+          if (consecutiveFailures >= kFailuresBeforeReconnect) {
+            // Link can look connected while traffic stalls; a reconnect clears it.
+            LOG("wifi: %d failed polls in a row, reconnecting (RSSI %d dBm, heap %u)",
+                consecutiveFailures, WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
+            ctx.client->closeConnection();
+            WiFi.reconnect();
+            consecutiveFailures = 0;
+          }
           break;
       }
     }
