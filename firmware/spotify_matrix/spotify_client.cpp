@@ -1,0 +1,219 @@
+#include "spotify_client.h"
+
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <base64.h>
+
+#include "log.h"
+
+namespace {
+
+constexpr const char* kTokenUrl = "https://accounts.spotify.com/api/token";
+constexpr const char* kNowPlayingUrl =
+    "https://api.spotify.com/v1/me/player/currently-playing?additional_types=track,episode";
+constexpr const char* kPrefsNamespace = "spotify";
+constexpr const char* kPrefsSeedHash = "seed_hash";
+constexpr const char* kPrefsRefresh = "refresh";
+constexpr uint32_t kHttpTimeoutMs = 10000;
+constexpr uint32_t kTokenSafetyMarginMs = 60 * 1000;
+constexpr uint32_t kDefaultRetryAfterS = 5;
+
+// FNV-1a: detects when a new refresh token was flashed, without storing it twice.
+uint32_t hashString(const char* s) {
+  uint32_t h = 2166136261u;
+  while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
+  return h;
+}
+
+String urlEncode(const String& value) {
+  static const char* kHex = "0123456789ABCDEF";
+  String out;
+  out.reserve(value.length() * 3);
+  for (char c : value) {
+    if (isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += c;
+    } else {
+      out += '%';
+      out += kHex[(uint8_t)c >> 4];
+      out += kHex[(uint8_t)c & 0xF];
+    }
+  }
+  return out;
+}
+
+// Smallest image whose short edge is >= minEdge, else the largest one.
+String pickImageUrl(JsonArrayConst images, int minEdge) {
+  String best;
+  int bestEdge = -1;
+  bool bestFits = false;
+  for (JsonObjectConst image : images) {
+    const int edge = min(image["width"] | 0, image["height"] | 0);
+    const bool fits = edge >= minEdge;
+    const bool better = bestEdge < 0 || (fits && !bestFits) ||
+                        (fits && bestFits && edge < bestEdge) ||
+                        (!fits && !bestFits && edge > bestEdge);
+    if (better) {
+      best = image["url"].as<String>();
+      bestEdge = edge;
+      bestFits = fits;
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
+SpotifyClient::SpotifyClient(const char* clientId, const char* clientSecret,
+                             const char* seedRefreshToken, int minImageEdge)
+    : clientId_(clientId),
+      clientSecret_(clientSecret),
+      seedRefreshToken_(seedRefreshToken),
+      minImageEdge_(minImageEdge) {}
+
+void SpotifyClient::begin() {
+  apiTls_.useBuiltinCACertBundle();
+  if (!configured()) return;
+
+  // Prefer a token Spotify rotated earlier, unless a different one was flashed.
+  Preferences prefs;
+  prefs.begin(kPrefsNamespace, false);
+  const uint32_t seedHash = hashString(seedRefreshToken_);
+  if (prefs.getUInt(kPrefsSeedHash, 0) == seedHash && prefs.isKey(kPrefsRefresh)) {
+    refreshToken_ = prefs.getString(kPrefsRefresh);
+  } else {
+    refreshToken_ = seedRefreshToken_;
+    prefs.putUInt(kPrefsSeedHash, seedHash);
+    prefs.putString(kPrefsRefresh, refreshToken_);
+  }
+  prefs.end();
+}
+
+bool SpotifyClient::configured() const {
+  return *clientId_ && *clientSecret_ && *seedRefreshToken_;
+}
+
+void SpotifyClient::storeRefreshToken(const String& token) {
+  if (token.isEmpty() || token == refreshToken_) return;
+  refreshToken_ = token;
+  Preferences prefs;
+  prefs.begin(kPrefsNamespace, false);
+  prefs.putString(kPrefsRefresh, refreshToken_);
+  prefs.end();
+  LOG("spotify: stored rotated refresh token");
+}
+
+bool SpotifyClient::refreshAccessToken() {
+  NetworkClientSecure tls;
+  tls.useBuiltinCACertBundle();
+  HTTPClient http;
+  http.setTimeout(kHttpTimeoutMs);
+  if (!http.begin(tls, kTokenUrl)) return false;
+
+  const String credentials = String(clientId_) + ":" + clientSecret_;
+  http.addHeader("Authorization", "Basic " + base64::encode(credentials));
+  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  const int status =
+      http.POST("grant_type=refresh_token&refresh_token=" + urlEncode(refreshToken_));
+  const String body = http.getString();
+  http.end();
+
+  if (status != HTTP_CODE_OK) {
+    LOG("spotify: token refresh failed, HTTP %d: %s", status, body.c_str());
+    return false;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    LOG("spotify: token response is not JSON");
+    return false;
+  }
+  accessToken_ = doc["access_token"].as<String>();
+  const uint32_t expiresInMs = (doc["expires_in"] | 3600) * 1000UL;
+  accessExpiresAtMs_ = millis() + expiresInMs - kTokenSafetyMarginMs;
+  storeRefreshToken(doc["refresh_token"] | "");
+  LOG("spotify: access token refreshed");
+  return !accessToken_.isEmpty();
+}
+
+PollResult SpotifyClient::pollNowPlaying(NowPlaying& out) {
+  retryAfterMs_ = 0;
+  if (!configured()) return PollResult::kError;
+  const bool expired = (int32_t)(millis() - accessExpiresAtMs_) >= 0;
+  if ((accessToken_.isEmpty() || expired) && !refreshAccessToken()) return PollResult::kError;
+  return requestNowPlaying(out, true);
+}
+
+PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) {
+  static const char* kCollectedHeaders[] = {"Retry-After"};
+  apiHttp_.setReuse(true);
+  apiHttp_.setTimeout(kHttpTimeoutMs);
+  if (!apiHttp_.begin(apiTls_, kNowPlayingUrl)) return PollResult::kError;
+  apiHttp_.collectHeaders(kCollectedHeaders, 1);
+  apiHttp_.addHeader("Authorization", "Bearer " + accessToken_);
+
+  const int status = apiHttp_.GET();
+  if (status == HTTP_CODE_NO_CONTENT) {
+    apiHttp_.end();
+    return PollResult::kNothing;
+  }
+  if (status == HTTP_CODE_UNAUTHORIZED && allowRefresh) {
+    apiHttp_.end();
+    return refreshAccessToken() ? requestNowPlaying(out, false) : PollResult::kError;
+  }
+  if (status == 429) {
+    const long seconds = apiHttp_.header("Retry-After").toInt();
+    retryAfterMs_ = (seconds > 0 ? seconds : kDefaultRetryAfterS) * 1000UL;
+    apiHttp_.end();
+    return PollResult::kRateLimited;
+  }
+  const String body = apiHttp_.getString();
+  apiHttp_.end();
+  if (status != HTTP_CODE_OK) {
+    LOG("spotify: currently-playing HTTP %d: %s", status, body.c_str());
+    return PollResult::kError;
+  }
+
+  // Keep only the fields we use; the full response carries large market lists.
+  JsonDocument filter;
+  filter["is_playing"] = true;
+  JsonObject item = filter["item"].to<JsonObject>();
+  item["id"] = true;
+  item["uri"] = true;
+  item["type"] = true;
+  item["name"] = true;
+  item["artists"][0]["name"] = true;
+  item["show"]["name"] = true;
+  // to<JsonObject>() creates the nested path; a plain JsonVariant would stay unlinked.
+  auto keepImageFields = [](JsonObject image) {
+    image["url"] = true;
+    image["width"] = true;
+    image["height"] = true;
+  };
+  keepImageFields(item["album"]["images"][0].to<JsonObject>());  // tracks
+  keepImageFields(item["images"][0].to<JsonObject>());           // podcast episodes
+
+  JsonDocument doc;
+  if (DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
+    LOG("spotify: JSON parse failed: %s", err.c_str());
+    return PollResult::kError;
+  }
+
+  JsonObjectConst track = doc["item"];
+  if (track.isNull()) return PollResult::kNothing;
+
+  const bool isTrack = track["type"] == "track";
+  JsonArrayConst images = isTrack ? track["album"]["images"] : track["images"];
+  out.imageUrl = pickImageUrl(images, minImageEdge_);
+  if (out.imageUrl.isEmpty()) {
+    LOG("spotify: \"%s\" has no cover image", (const char*)(track["name"] | "?"));
+    return PollResult::kNothing;
+  }
+
+  out.key = track["id"] | "";
+  if (out.key.isEmpty()) out.key = track["uri"] | "";
+  if (out.key.isEmpty()) out.key = out.imageUrl;
+  out.title = track["name"] | "";
+  out.artist = isTrack ? (track["artists"][0]["name"] | "") : (track["show"]["name"] | "");
+  out.isPlaying = doc["is_playing"] | false;
+  return PollResult::kPlaying;
+}

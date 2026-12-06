@@ -184,6 +184,8 @@ class SpotifyClient:
                 "redirect_uri": self.redirect_uri,
                 "scope": SCOPE,
                 "state": state,
+                # Always show the consent page, which has a "Not you?" account switch.
+                "show_dialog": "true",
             }
         )
         auth_url = f"{AUTH_URL}?{query}"

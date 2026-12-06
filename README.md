@@ -4,14 +4,59 @@ Shows the current Spotify album art on a 64x64 RGB matrix as a circular record. 
 
 This uses Spotify's Web API `currently-playing` endpoint, not the browser-only Web Playback SDK. The first run opens Spotify OAuth, then the script stores a refresh token in `.cache/spotify_token.json`.
 
+There are two runtimes that share one `.env`:
+
+- **ESP32 firmware** (`firmware/`) for the Waveshare ESP32-S3-RGB-Matrix board driving a HUB75 64x64 panel. Runs standalone over Wi-Fi.
+- **Python script** (`spotify_matrix.py`) for a Raspberry Pi with an RGB matrix HAT. It is also used on a computer to get the Spotify refresh token for the ESP32.
+
 ## Files
 
-- `spotify_matrix.py` - Pi runtime script.
-- `.env` - local Spotify credentials, ignored by Git.
-- `.env.example` - template for recreating local config.
+- `firmware/spotify_matrix/` - ESP32 Arduino sketch (one module per concern: Spotify client, poller, album art, renderer, panel output, Wi-Fi, preview server).
+- `tools/firmware.py` - generates the firmware config from `.env`, then builds, flashes and monitors.
+- `spotify_matrix.py` - Pi runtime script and Spotify auth helper.
+- `.env` - local credentials and settings, ignored by Git.
+- `.env.example` - template listing every setting.
 - `requirements.txt` - Python dependencies, excluding the hardware-specific RGB matrix bindings.
 
-## Raspberry Pi setup
+## ESP32 firmware
+
+### One-time setup
+
+1. Install [arduino-cli](https://arduino.github.io/arduino-cli/), the ESP32 core and libraries:
+
+   ```bash
+   arduino-cli core install esp32:esp32
+   arduino-cli lib install "ESP32 HUB75 LED MATRIX PANEL DMA Display" "Adafruit GFX Library" ArduinoJson JPEGDEC
+   ```
+
+2. Copy `.env.example` to `.env` and fill in Wi-Fi (2.4 GHz), Spotify client ID/secret and `MATRIX_UPLOAD_PORT`.
+3. Get a Spotify refresh token once on your computer (see [Spotify setup](#spotify-setup)):
+
+   ```bash
+   pip install -r requirements.txt
+   python spotify_matrix.py --auth-only
+   ```
+
+   This saves `.cache/spotify_token.json`; `tools/firmware.py` picks the refresh token up from there. You can also put it in `.env` as `SPOTIFY_REFRESH_TOKEN`.
+
+### Build and flash
+
+```bash
+python tools/firmware.py flash     # build, upload, then show the serial log
+python tools/firmware.py build     # compile only
+python tools/firmware.py monitor   # serial log only
+```
+
+Secrets are compiled in from the generated, gitignored `firmware/spotify_matrix/env_config.h`. Re-flash after changing `.env`.
+
+### Using it
+
+- Once on Wi-Fi, open `http://spotify-matrix.local/` (or the IP from the serial log) for a live browser preview of the panel. This works without a panel attached.
+- `MATRIX_TEST_PATTERN=1` shows moving colour stripes with a white border, for checking wiring.
+- If the image is doubled or shows as half-height bands, check `MATRIX_PIN_E`. If the panel stays dark with correct wiring, try `MATRIX_DRIVER_FM6126A=1`.
+- Power the panel from its own 5 V supply (4 A or more). USB cannot drive it. Disconnect power before plugging or unplugging the HUB75 ribbon.
+
+## Raspberry Pi setup (Python runtime)
 
 Install the RGB matrix Python bindings from the `hzeller/rpi-rgb-led-matrix` project for your HAT/wiring, then install this project's dependencies:
 

@@ -4,3 +4,7 @@
 __pycache__/
 *.pyc
 .venv/
+
+# ESP32 firmware
+firmware/spotify_matrix/env_config.h
+firmware/build/
