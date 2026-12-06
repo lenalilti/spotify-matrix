@@ -36,6 +36,7 @@ class PreviewServer {
 
  private:
   static void taskEntry(void* self);
+  bool addressedToUs();
   bool sameOrigin();
   // Registers a POST route that refuses cross-site requests.
   void onPost(const char* path, std::function<void()> handler);

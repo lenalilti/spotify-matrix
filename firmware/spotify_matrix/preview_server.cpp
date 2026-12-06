@@ -277,8 +277,18 @@ void writeDisplay(JsonObject out, const DisplayConfig& d) {
 
 }  // namespace
 
+// True if the request is addressed to this board by its .local name or IP.
+// Checking Host blocks DNS rebinding, where another site's name resolves here.
+bool PreviewServer::addressedToUs() {
+  String host = server_.header("Host");
+  if (host.endsWith(":80")) host.remove(host.length() - 3);
+  host.toLowerCase();
+  return host == String(MATRIX_HOSTNAME) + ".local" || host == WiFi.localIP().toString();
+}
+
 // A browser sends Origin on cross-site POSTs; tools like curl send none.
 bool PreviewServer::sameOrigin() {
+  if (!addressedToUs()) return false;
   const String origin = server_.header("Origin");
   return origin.isEmpty() || origin == "http://" + server_.header("Host");
 }
