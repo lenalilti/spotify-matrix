@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "frame.h"
+#include "idle_image.h"
 #include "idle_scene.h"
 #include "log.h"
 #include "matrix_output.h"
@@ -21,6 +22,15 @@ namespace {
 constexpr uint32_t kSerialBaud = 115200;
 constexpr uint32_t kSerialWaitMs = 1500;  // time to open a monitor after reset
 constexpr uint32_t kFrameIntervalUs = 1000000UL / MATRIX_FPS;
+// DisplayConfig::idleMode values.
+enum IdleMode : uint8_t {
+  kIdleEmptyRecord = 0,
+  kIdleSeventies = 1,
+  kIdleBlank = 2,
+  kIdleFishTank = 3,
+  kIdleOrangeBlob = 4,
+  kIdleImage = 5,
+};
 
 Frame frame;
 MatrixOutput matrix;
@@ -28,7 +38,8 @@ PlaybackState playback;
 RuntimeSettings settings;
 SpotifyClient spotify(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
                       MATRIX_ART_MIN_SOURCE_PX);
-PreviewServer preview(playback, settings);
+IdleImage idleImage;
+PreviewServer preview(playback, settings, idleImage);
 
 TextLayer trackText;   // the name; the title in pop-up mode
 TextLayer artistText;  // pop-up mode only
@@ -53,14 +64,15 @@ String trackLabel(const PlaybackSnapshot& snap, uint8_t content) {
 }
 
 // Pop-up timeline: slide up and fade in, hold for MATRIX_TEXT_POPUP_S, fade out.
-void popupAnimation(uint32_t sinceMs, RecordText& text) {
+// A custom message holds until it is cleared.
+void popupAnimation(uint32_t sinceMs, bool hold, RecordText& text) {
   constexpr uint32_t kHoldMs = MATRIX_TEXT_POPUP_S * 1000UL;
   if (sinceMs < MATRIX_TEXT_ENTER_MS) {
     const float t = sinceMs / (float)MATRIX_TEXT_ENTER_MS;
     const float eased = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);  // ease-out cubic
     text.opacity = eased;
     text.slidePx = (1.0f - eased) * MATRIX_TEXT_ENTER_SLIDE_PX;
-  } else if (sinceMs < kHoldMs) {
+  } else if (hold || sinceMs < kHoldMs) {
     text.opacity = 1.0f;
   } else if (sinceMs < kHoldMs + MATRIX_TEXT_FADE_MS) {
     text.opacity = 1.0f - (sinceMs - kHoldMs) / (float)MATRIX_TEXT_FADE_MS;
@@ -75,40 +87,59 @@ void advanceScroll(float& scrollPx, const TextLayer& layer, float elapsedMs) {
   scrollPx = fmodf(scrollPx + MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f, layer.period());
 }
 
+// Full-screen idle choices (the empty record is drawn by renderRecord).
+void renderIdleBackground(uint8_t mode) {
+  const uint32_t now = millis();
+  switch (mode) {
+    case kIdleSeventies: renderSeventies(frame, now); break;
+    case kIdleFishTank: renderFishTank(frame, now); break;
+    case kIdleOrangeBlob: renderOrangeBlob(frame, now); break;
+    case kIdleImage:
+      if (!idleImage.draw(frame)) frame.fill({0, 0, 0});
+      break;
+    default: frame.fill({0, 0, 0}); break;
+  }
+}
+
 void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   if (panel.testPattern) {
     renderTestPattern(frame);
     return;
   }
 
-  const PlaybackSnapshot snap = playback.get();
-  if (!snap.art) {
-    renderIdle(frame, millis());
-    return;
-  }
-  // Negative angle = clockwise spin; holds its position while paused.
-  if (snap.isPlaying) {
-    const float degreesPerMs = 360.0f * settings.rpm() / 60000.0f;
-    angleDeg = fmodf(angleDeg - degreesPerMs * elapsedMs, 360.0f);
-    if (angleDeg < 0) angleDeg += 360.0f;
-  }
   const DisplayConfig display = settings.display();
   RecordStyle style;
   style.rim = display.showRim;
   style.text = static_cast<TextPlacement>(display.textMode);
+
+  const PlaybackSnapshot snap = playback.get();
+  const bool hasMessage = display.message[0] != '\0';
+  // A message needs somewhere to show; the band is the plainest fallback.
+  if (hasMessage && style.text == TextPlacement::kOff) style.text = TextPlacement::kBandOverDisc;
+
+  // Negative angle = clockwise spin; holds its position while paused.
+  if (snap.art && snap.isPlaying) {
+    const float degreesPerMs = 360.0f * settings.rpm() / 60000.0f;
+    angleDeg = fmodf(angleDeg - degreesPerMs * elapsedMs, 360.0f);
+    if (angleDeg < 0) angleDeg += 360.0f;
+  }
   if (style.text != TextPlacement::kOff) {
     const bool popup = style.text == TextPlacement::kPopup;
-    // Pop-up shows title over artist; other layouts one line per the content setting.
-    const String line = popup ? snap.title : trackLabel(snap, display.textContent);
+    // A message replaces the name. Otherwise the pop-up shows title over artist
+    // and other layouts one line per the content setting.
+    const String line = hasMessage ? String(display.message)
+                        : popup    ? snap.title
+                                   : trackLabel(snap, display.textContent);
+    const String subLine = popup && !hasMessage ? snap.artist : String();
     bool changed = trackText.setText(line, display.textFont, display.textPx);
-    if (popup) changed |= artistText.setText(snap.artist, display.textFont, display.textPx);
+    changed |= artistText.setText(subLine, display.textFont, display.textPx);
     // A new name (or newly chosen layout) starts at the beginning and restarts the pop-up.
     if (changed || style.text != lastPlacement) {
       textScrollPx = artistScrollPx = 0;
       textShownMs = millis();
     }
     advanceScroll(textScrollPx, trackText, elapsedMs);
-    if (popup) advanceScroll(artistScrollPx, artistText, elapsedMs);
+    advanceScroll(artistScrollPx, artistText, elapsedMs);
   }
   lastPlacement = style.text;
 
@@ -118,22 +149,31 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   if (style.text == TextPlacement::kPopup) {
     text.subLine = &artistText;
     text.subScrollPx = artistScrollPx;
-    popupAnimation(millis() - textShownMs, text);
+    popupAnimation(millis() - textShownMs, hasMessage, text);
   }
-  renderRecord(*snap.art, angleDeg, style, text, frame);
+  if (snap.art || display.idleMode == kIdleEmptyRecord) {
+    renderRecord(snap.art.get(), angleDeg, style, text, frame);
+  } else {
+    renderIdleBackground(display.idleMode);
+    renderTextOverlay(style, text, frame);
+  }
 }
 
 }  // namespace
 
 void setup() {
   Serial.begin(kSerialBaud);
+  // Never wait on the USB serial port: without a PC reading it, logging must
+  // not stall the board.
+  Serial.setTxTimeoutMs(0);
   const uint32_t serialStart = millis();
   while (!Serial && millis() - serialStart < kSerialWaitMs) delay(10);
 
   LOG("Spotify Matrix starting (PSRAM %u KB free)", (unsigned)(ESP.getFreePsram() / 1024));
   settings.begin();
+  idleImage.begin();
   matrix.begin(settings.panel());
-  renderIdle(frame, millis());
+  renderRecord(nullptr, 0, RecordStyle{}, RecordText{}, frame);
   matrix.show(frame);
 
   connectWifi(WIFI_SSID, WIFI_PASSWORD, MATRIX_HOSTNAME, MATRIX_WIFI_CONNECT_TIMEOUT_S * 1000);

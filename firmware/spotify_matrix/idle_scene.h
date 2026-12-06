@@ -4,6 +4,15 @@
 
 #include "frame.h"
 
-// Shown when nothing is playing: soft glowing blobs in a 70s palette that
-// glide to new spots now and then and slowly cross-fade between colours.
-void renderIdle(Frame& out, uint32_t nowMs);
+// Animated screens for when nothing is playing. Each draws a full frame for
+// the given time; they keep their own state between calls.
+
+// Slow, trippy 70s-palette scenes (lava, plasma, spiral, rings, stripes)
+// that cross-fade into each other.
+void renderSeventies(Frame& out, uint32_t nowMs);
+
+// Aquarium: water with shimmering light, swaying weed, sand, fish, bubbles.
+void renderFishTank(Frame& out, uint32_t nowMs);
+
+// One big soft orange glow that glides around and slowly shifts hue.
+void renderOrangeBlob(Frame& out, uint32_t nowMs);

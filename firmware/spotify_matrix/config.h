@@ -100,19 +100,17 @@
 #ifndef MATRIX_TEXT_SCROLL_PX_S
 #define MATRIX_TEXT_SCROLL_PX_S 16
 #endif
-// Idle screen (nothing playing): glowing blobs, their size in pixels, and
-// the base seconds between moves and between colour changes (varied 0.5x-1.5x).
-#ifndef MATRIX_IDLE_BLOBS
-#define MATRIX_IDLE_BLOBS 3
+// Idle screen (nothing playing): 0 = empty record, 1 = 70s scenes, 2 = blank,
+// 3 = fish tank, 4 = orange glow, 5 = uploaded image.
+#ifndef MATRIX_IDLE_MODE
+#define MATRIX_IDLE_MODE 0
 #endif
-#ifndef MATRIX_IDLE_BLOB_RADIUS
-#define MATRIX_IDLE_BLOB_RADIUS 14
+// 70s scenes: seconds per scene and cross-fade time.
+#ifndef MATRIX_IDLE_SCENE_S
+#define MATRIX_IDLE_SCENE_S 20
 #endif
-#ifndef MATRIX_IDLE_MOVE_S
-#define MATRIX_IDLE_MOVE_S 6
-#endif
-#ifndef MATRIX_IDLE_COLOR_S
-#define MATRIX_IDLE_COLOR_S 15
+#ifndef MATRIX_IDLE_FADE_MS
+#define MATRIX_IDLE_FADE_MS 2000
 #endif
 #ifndef MATRIX_POLL_SECONDS
 #define MATRIX_POLL_SECONDS 1

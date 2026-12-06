@@ -11,6 +11,9 @@
 #include <Fonts/TomThumb.h>
 #include <math.h>
 
+#include "bidi_text.h"
+#include "hebrew_font.h"
+
 namespace {
 
 // Selectable fonts, in the order the preview page lists them. nullptr is the
@@ -35,6 +38,8 @@ constexpr FontOption kFonts[] = {
 constexpr int kFontCount = sizeof(kFonts) / sizeof(kFonts[0]);
 
 constexpr int kMaxChars = 120;  // keeps the bitmap small for very long titles
+constexpr int kClassicAdvance = 6;  // classic font cell: 5 px glyph + 1 px gap
+constexpr int kClassicFontIndex = 1;  // "Pixel 5x7" in kFonts, which Hebrew matches
 // Sets the line box: tallest ascenders and deepest descenders in ASCII.
 constexpr const char* kLineProbe = "Hbdfhklgjpqy|()";
 
@@ -70,51 +75,12 @@ float overlap(int i, int j, float s) {
   return max(0.0f, min(b, j + 1.0f) - max(a, (float)j));
 }
 
-// U+00C0..U+00FF without diacritics.
-constexpr const char kLatin1Plain[] =
-    "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPs"
-    "aaaaaaaceeeeiiiidnooooo/ouuuuypy";
-
-// Plain stand-in for common punctuation at U+2010..U+201F (dashes, quotes).
-char generalPunctuation(uint16_t cp) {
-  if (cp >= 0x2010 && cp <= 0x2015) return '-';
-  if (cp >= 0x2018 && cp <= 0x201B) return '\'';
-  if (cp >= 0x201C && cp <= 0x201F) return '"';
-  if (cp == 0x2026) return '.';
-  return '?';
-}
-
 }  // namespace
 
 int TextLayer::fontCount() { return kFontCount; }
 
 const char* TextLayer::fontName(int font) {
   return font >= 0 && font < kFontCount ? kFonts[font].name : "";
-}
-
-String toDisplayAscii(const String& utf8) {
-  String out;
-  out.reserve(utf8.length());
-  const char* s = utf8.c_str();
-  while (*s) {
-    const uint8_t c = *s;
-    if (c < 0x80) {
-      out += (char)c;
-      ++s;
-      continue;
-    }
-    // Decode one multi-byte sequence; unknown or broken sequences become '?'.
-    int extra = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 0;
-    uint32_t cp = c & (0x3F >> extra);
-    ++s;
-    for (int i = 0; i < extra && (*s & 0xC0) == 0x80; ++i, ++s) cp = (cp << 6) | (*s & 0x3F);
-
-    if (cp >= 0xC0 && cp <= 0xFF) out += kLatin1Plain[cp - 0xC0];
-    else if (cp == 0xA0) out += ' ';
-    else if (cp >= 0x2010 && cp <= 0x2026) out += generalPunctuation(cp);
-    else out += '?';
-  }
-  return out;
 }
 
 bool TextLayer::setText(const String& utf8, uint8_t font, uint8_t capPx) {
@@ -127,32 +93,47 @@ bool TextLayer::setText(const String& utf8, uint8_t font, uint8_t capPx) {
   alpha_.clear();
   width_ = 0;
 
-  const GFXfont* gfxFont = kFonts[font].font;
+  const DisplayLine display = toDisplayLine(utf8, kMaxChars);
+  rtl_ = display.rtl;
+  // Only the classic cell has Hebrew glyphs, so such lines use it throughout.
+  const GFXfont* gfxFont = kFonts[display.hasHebrew ? kClassicFontIndex : font].font;
   const LineMetrics line = measureLine(gfxFont);
   const float scale = (float)capPx / line.cap;
   height_ = max(1, (int)ceilf((line.ascent + line.descent) * scale));
-
-  String ascii = toDisplayAscii(utf8);
-  ascii.trim();
-  if (ascii.length() > kMaxChars) ascii = ascii.substring(0, kMaxChars - 3) + "...";
-  if (ascii.isEmpty()) return true;
+  if (display.glyphs.empty()) return true;
 
   // Draw at native size into a 1-bit canvas whose top row is the line's top.
-  // Custom GFX fonts draw from the baseline, the classic font from the top.
-  const int16_t baseline = gfxFont ? line.ascent : 0;
-  GFXcanvas1 probe(1, 1);
-  setupCanvas(probe, gfxFont);
-  int16_t x1, y1;
-  uint16_t w, h;
-  probe.getTextBounds(ascii, 0, baseline, &x1, &y1, &w, &h);
-  if (!gfxFont && w > 0) --w;  // classic bounds include the spacing column
-  if (w == 0) return true;     // only spaces
-
-  const int srcW = x1 + w, srcH = line.ascent + line.descent;
-  GFXcanvas1 src(srcW, srcH);
-  setupCanvas(src, gfxFont);
-  src.setCursor(0, baseline);
-  src.print(ascii);
+  const int srcH = line.ascent + line.descent;
+  GFXcanvas1* drawn = nullptr;
+  int srcW = 0;
+  if (gfxFont) {
+    // Custom GFX fonts (no Hebrew): plain ASCII, drawn from the baseline.
+    String ascii;
+    for (uint16_t g : display.glyphs) ascii += (char)g;
+    GFXcanvas1 probe(1, 1);
+    setupCanvas(probe, gfxFont);
+    int16_t x1, y1;
+    uint16_t w, h;
+    probe.getTextBounds(ascii, 0, line.ascent, &x1, &y1, &w, &h);
+    if (w == 0) return true;  // only spaces
+    srcW = x1 + w;
+    drawn = new GFXcanvas1(srcW, srcH);
+    setupCanvas(*drawn, gfxFont);
+    drawn->setCursor(0, line.ascent);
+    drawn->print(ascii);
+  } else {
+    // Classic cells, one glyph at a time so Hebrew letters can sit among ASCII.
+    srcW = display.glyphs.size() * kClassicAdvance - 1;  // no trailing gap
+    drawn = new GFXcanvas1(srcW, srcH);
+    setupCanvas(*drawn, nullptr);
+    int x = 0;
+    for (uint16_t g : display.glyphs) {
+      if (isHebrewGlyph(g)) drawHebrewGlyph(*drawn, x, 0, g);
+      else drawn->drawChar(x, 0, (char)g, 1, 1, 1);  // bg == colour: no background
+      x += kClassicAdvance;
+    }
+  }
+  const GFXcanvas1& src = *drawn;
 
   // Area-resample to the target size: each output pixel is the fraction of
   // its footprint covered by ink. A scale of 1 copies pixels unchanged.
@@ -173,6 +154,7 @@ bool TextLayer::setText(const String& utf8, uint8_t font, uint8_t capPx) {
       alpha_[y * width_ + x] = (uint8_t)min(255.0f, sum * norm + 0.5f);
     }
   }
+  delete drawn;
   return true;
 }
 

@@ -37,6 +37,12 @@ struct DisplayConfig {
   uint8_t textContent = 0;  // 0 "Song - Artist", 1 song, 2 artist
   uint8_t textFont = 0;     // index into TextLayer's font list
   uint8_t textPx = 5;       // capital letter height, pixels
+  // Nothing playing: 0 empty record, 1 70s scenes, 2 blank, 3 fish tank,
+  // 4 orange glow, 5 uploaded image.
+  uint8_t idleMode = 0;
+  // Custom text shown instead of the song name while set (UTF-8, "" = none).
+  static constexpr size_t kMessageSize = 121;
+  char message[kMessageSize] = "";
 };
 
 // Settings adjustable at runtime (from the preview page) and persisted in NVS.

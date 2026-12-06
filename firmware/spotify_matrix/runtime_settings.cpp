@@ -28,12 +28,16 @@ constexpr const char* kKeyTextMode = "d_text";
 constexpr const char* kKeyTextContent = "d_content";
 constexpr const char* kKeyTextFont = "d_font";
 constexpr const char* kKeyTextPx = "d_px";
+constexpr const char* kKeyIdleMode = "d_idle";
+constexpr const char* kKeyMessage = "d_msg";
 constexpr uint8_t kTextModeCount = 5;
 constexpr uint8_t kTextContentCount = 3;
+constexpr uint8_t kIdleModeCount = 6;
 
 DisplayConfig sanitize(DisplayConfig c) {
   if (c.textMode >= kTextModeCount) c.textMode = 0;
   if (c.textContent >= kTextContentCount) c.textContent = 0;
+  if (c.idleMode >= kIdleModeCount) c.idleMode = 0;
   if (c.textFont >= TextLayer::fontCount()) c.textFont = 0;
   c.textPx = constrain(c.textPx, TextLayer::kMinCapPx, TextLayer::kMaxCapPx);
   return c;
@@ -88,7 +92,8 @@ void RuntimeSettings::begin() {
   const PanelConfig defaults = buildDefaults();
   Preferences prefs;
   prefs.begin(kPrefsNamespace, false);
-  rpm_ = prefs.getFloat(kKeyRpm, (float)MATRIX_RPM);
+  const float storedRpm = prefs.getFloat(kKeyRpm, (float)MATRIX_RPM);
+  rpm_ = isfinite(storedRpm) ? constrain(storedRpm, 0.0f, (float)MATRIX_RPM_MAX) : (float)MATRIX_RPM;
 
   PanelConfig c;
   prefs.getString(kKeyColorOrder, defaults.colorOrder).toCharArray(c.colorOrder, sizeof(c.colorOrder));
@@ -110,6 +115,8 @@ void RuntimeSettings::begin() {
   d.textContent = prefs.getUChar(kKeyTextContent, MATRIX_TEXT_CONTENT);
   d.textFont = prefs.getUChar(kKeyTextFont, MATRIX_TEXT_FONT);
   d.textPx = prefs.getUChar(kKeyTextPx, MATRIX_TEXT_PX);
+  d.idleMode = prefs.getUChar(kKeyIdleMode, MATRIX_IDLE_MODE);
+  prefs.getString(kKeyMessage, "").toCharArray(d.message, sizeof(d.message));
   prefs.end();
 
   panel_ = sanitize(c);
@@ -121,6 +128,7 @@ void RuntimeSettings::begin() {
 }
 
 float RuntimeSettings::setRpm(float rpm) {
+  if (!isfinite(rpm)) rpm = rpm_.load();  // "nan" would slip past constrain()
   rpm = constrain(rpm, 0.0f, (float)MATRIX_RPM_MAX);
   rpm_ = rpm;
   Preferences prefs;
@@ -188,6 +196,8 @@ DisplayConfig RuntimeSettings::setDisplay(DisplayConfig config) {
   prefs.putUChar(kKeyTextContent, config.textContent);
   prefs.putUChar(kKeyTextFont, config.textFont);
   prefs.putUChar(kKeyTextPx, config.textPx);
+  prefs.putUChar(kKeyIdleMode, config.idleMode);
+  prefs.putString(kKeyMessage, config.message);
   prefs.end();
   LOG("settings: display rim %d, text mode %u, content %u, font %u, %u px", config.showRim,
       config.textMode, config.textContent, config.textFont, config.textPx);

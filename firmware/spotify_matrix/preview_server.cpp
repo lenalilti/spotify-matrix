@@ -19,40 +19,72 @@ constexpr const char kPage[] = R"HTML(<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Spotify Matrix</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;
-justify-content:center;gap:16px;background:#111;color:#ddd;font:15px system-ui,sans-serif}
-canvas{width:384px;height:384px;image-rendering:pixelated;background:#000;border-radius:8px}
-#track{min-height:1.4em;text-align:center}
+:root{--w:min(384px,94vw)}
+body{margin:0;padding:16px 0 32px;display:flex;flex-direction:column;align-items:center;
+gap:14px;background:#111;color:#ddd;font:15px system-ui,sans-serif}
+canvas{width:var(--w);height:var(--w);image-rendering:pixelated;background:#000;border-radius:8px}
+#track{min-height:1.4em;text-align:center;width:var(--w)}
 #perf{color:#777;font-size:12px}
-.speed{display:flex;flex-direction:column;align-items:center;gap:8px;width:384px}
-.speed input{width:100%}
+.tabs{display:flex;width:var(--w);border-bottom:1px solid #333}
+.tabs button{flex:1;background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:10px 0;color:#999}
+.tabs button.on{color:#fff;border-bottom-color:#e0a030}
+.tab{display:none;width:var(--w);box-sizing:border-box;flex-direction:column;gap:12px}
+.tab.on{display:flex}
 .presets{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 button{background:#222;color:#ddd;border:1px solid #444;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
 button:hover{background:#333}
-details{width:384px;background:#1a1a1a;border:1px solid #333;border-radius:8px;padding:8px 12px}
-summary{cursor:pointer}
-.grid{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-top:10px}
-select,input[type=number]{background:#222;color:#ddd;border:1px solid #444;border-radius:4px;padding:4px}
-.hint{color:#888;font-size:12px;margin-top:8px}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center}
+input[type=range]{width:100%}
+textarea{box-sizing:border-box;width:100%;font:inherit}
+select,input[type=number],textarea{background:#222;color:#ddd;border:1px solid #444;border-radius:4px;padding:6px}
+.hint{color:#888;font-size:12px}
 </style></head><body>
 <canvas id="c"></canvas><div id="track"></div><div id="perf"></div>
-<div class="speed">
+<nav class="tabs">
+  <button data-tab="playing" class="on">Playing</button><button data-tab="idle">Idle</button>
+  <button data-tab="message">Message</button><button data-tab="panel">Panel</button>
+</nav>
+
+<section class="tab on" id="tab-playing">
   <label for="rpm">Speed: <b id="rpmValue">-</b> RPM</label>
   <input id="rpm" type="range" min="0" step="0.5">
   <div class="presets" id="presets"></div>
-</div>
-<details id="displayBox" open><summary>Display</summary>
-<div class="grid">
-  <label for="showRim">Outer lip</label><input id="showRim" type="checkbox">
-  <label for="textMode">Song name</label><select id="textMode">
-    <option value="0">Off</option><option value="1">Strip below</option><option value="2">Around the disc</option><option value="3">Band over the disc</option><option value="4">Pop-up on song change</option></select>
-  <label for="textContent">Text</label><select id="textContent">
-    <option value="0">Song - Artist</option><option value="1">Song</option><option value="2">Artist</option></select>
-  <label for="textFont">Font</label><select id="textFont"></select>
-  <label for="textPx">Size <b id="textPxValue"></b> px</label><input id="textPx" type="range" min="3" max="16" step="1">
-</div>
-</details>
-<details id="panelBox"><summary>Panel</summary>
+  <div class="grid">
+    <label for="showRim">Outer lip</label><input id="showRim" type="checkbox">
+    <label for="textMode">Song name</label><select id="textMode">
+      <option value="0">Off</option><option value="1">Strip below</option><option value="2">Around the disc</option><option value="3">Band over the disc</option><option value="4">Pop-up on song change</option></select>
+    <label for="textContent">Text</label><select id="textContent">
+      <option value="0">Song - Artist</option><option value="1">Song</option><option value="2">Artist</option></select>
+    <label for="textFont">Font</label><select id="textFont"></select>
+    <label for="textPx">Size <b id="textPxValue"></b> px</label><input id="textPx" type="range" min="3" max="16" step="1">
+  </div>
+</section>
+
+<section class="tab" id="tab-idle">
+  <div class="grid">
+    <label for="idleMode">When nothing is playing</label><select id="idleMode">
+      <option value="0">Empty record</option><option value="3">Fish tank</option><option value="4">Orange glow</option>
+      <option value="5">My picture</option><option value="1">70s scenes</option><option value="2">Blank screen</option></select>
+  </div>
+  <div id="imageBox">
+    <div class="grid">
+      <label for="imageFile">Picture</label><input id="imageFile" type="file" accept="image/*">
+      <label for="imageFit">Fit</label><select id="imageFit">
+        <option value="cover">Fill (crop edges)</option><option value="contain">Whole picture (black bars)</option></select>
+    </div>
+    <div class="presets"><button id="clearImage">Remove picture</button></div>
+    <div class="hint" id="imageStatus"></div>
+  </div>
+  <div class="hint">A message from the Message tab shows on top of whichever you pick.</div>
+</section>
+
+<section class="tab" id="tab-message">
+  <textarea id="message" maxlength="120" rows="3" placeholder="Your own message, shown instead of the song name"></textarea>
+  <div class="presets"><button id="showMessage">Show message</button><button id="clearMessage">Clear</button></div>
+  <div class="hint">Uses the Song name layout and font from the Playing tab (a band if the layout is Off or on idle screens). Stays up until cleared.</div>
+</section>
+
+<section class="tab" id="tab-panel">
 <div class="grid">
   <label for="testPattern">Test pattern</label><input id="testPattern" type="checkbox">
   <label for="brightness">Brightness <b id="brightValue"></b>%</label><input id="brightness" type="range" min="0" max="100">
@@ -75,12 +107,12 @@ select,input[type=number]{background:#222;color:#ddd;border:1px solid #444;borde
   <label for="offsetY">Shift up/down</label><input id="offsetY" type="number" min="-8" max="8" step="1">
 </div>
 <div class="hint">Changes apply immediately. * Restarts the board (about 5 s).</div>
-<div class="presets" style="margin-top:10px">
+<div class="presets">
   <button id="resetPanel">Reset panel settings</button>
   <button id="restartBoard">Restart board</button>
 </div>
 <div class="hint" id="panelStatus"></div>
-</details>
+</section>
 <script>
 const c=document.getElementById('c'),g=c.getContext('2d'),t=document.getElementById('track');
 const rpm=document.getElementById('rpm'),rpmValue=document.getElementById('rpmValue');
@@ -147,11 +179,14 @@ document.getElementById('restartBoard').onclick=async()=>{
 for(const f of panelFields){const el=document.getElementById(f);el.addEventListener('change',savePanel);}
 document.getElementById('brightness').addEventListener('input',e=>document.getElementById('brightValue').textContent=e.target.value);
 loadPanel();
-const displayFields=['showRim','textMode','textContent','textFont','textPx'];
+const displayFields=['showRim','idleMode','textMode','textContent','textFont','textPx'];
+let displayState={};
 function showDisplay(d){
+  displayState=d;updateImageBox(d);
   const fonts=document.getElementById('textFont');
   if(!fonts.options.length)d.fonts.forEach((n,i)=>fonts.add(new Option(n,i)));
   document.getElementById('textPxValue').textContent=d.textPx;
+  const msg=document.getElementById('message');if(document.activeElement!==msg)msg.value=d.message;
   for(const f of displayFields){const el=document.getElementById(f);
     if(el.type==='checkbox')el.checked=!!d[f];else el.value=String(+d[f]);}
 }
@@ -162,9 +197,50 @@ async function saveDisplay(){
 }
 for(const f of displayFields)document.getElementById(f).addEventListener('change',saveDisplay);
 document.getElementById('textPx').addEventListener('input',e=>document.getElementById('textPxValue').textContent=e.target.value);
+async function sendMessage(text){
+  showDisplay(await (await fetch('/display',{method:'POST',body:new URLSearchParams({message:text})})).json());
+}
+document.getElementById('showMessage').onclick=()=>sendMessage(document.getElementById('message').value);
+document.getElementById('clearMessage').onclick=()=>{document.getElementById('message').value='';sendMessage('');};
+// Picture upload: the browser decodes and resizes, the board gets raw RGB pixels.
+const imageStatus=document.getElementById('imageStatus');
+function updateImageBox(d){
+  document.getElementById('imageBox').style.display=d.idleMode==5?'':'none';
+  imageStatus.textContent=d.hasImage?'A picture is saved on the board.':'No picture yet: choose one.';
+}
+async function uploadImage(){
+  const file=document.getElementById('imageFile').files[0];if(!file)return;
+  imageStatus.textContent='Uploading…';
+  const n=displayState.imagePx,bmp=await createImageBitmap(file);
+  const cv=document.createElement('canvas');cv.width=cv.height=n;const cx=cv.getContext('2d');
+  const k=(document.getElementById('imageFit').value==='cover'?Math.max:Math.min)(n/bmp.width,n/bmp.height);
+  const w=bmp.width*k,h=bmp.height*k;
+  cx.fillStyle='#000';cx.fillRect(0,0,n,n);cx.imageSmoothingQuality='high';
+  cx.drawImage(bmp,(n-w)/2,(n-h)/2,w,h);
+  const px=cx.getImageData(0,0,n,n).data,rgb=new Uint8Array(n*n*3);
+  for(let i=0,j=0;i<px.length;i+=4,j+=3){rgb[j]=px[i];rgb[j+1]=px[i+1];rgb[j+2]=px[i+2];}
+  const form=new FormData();form.append('image',new Blob([rgb]),'image.rgb');
+  const r=await fetch('/image',{method:'POST',body:form});
+  if(r.ok){showDisplay(await r.json());imageStatus.textContent='Picture saved.';}
+  else imageStatus.textContent='Upload failed: '+await r.text();
+}
+document.getElementById('imageFile').onchange=uploadImage;
+document.getElementById('imageFit').onchange=uploadImage;
+document.getElementById('clearImage').onclick=async()=>{
+  showDisplay(await (await fetch('/image/clear',{method:'POST'})).json());
+  document.getElementById('imageFile').value='';
+};
 fetch('/display').then(r=>r.json()).then(showDisplay);
 rpm.oninput=()=>rpmValue.textContent=fmt(rpm.value);
 rpm.onchange=()=>setRpm(rpm.value);  // save on release, not every step
+// Tabs: remember the last one so a reload (or phone shortcut) opens it again.
+function openTab(name){
+  for(const b of document.querySelectorAll('.tabs button'))b.classList.toggle('on',b.dataset.tab===name);
+  for(const t of document.querySelectorAll('.tab'))t.classList.toggle('on',t.id==='tab-'+name);
+  localStorage.setItem('tab',name);
+}
+for(const b of document.querySelectorAll('.tabs button'))b.onclick=()=>openTab(b.dataset.tab);
+if(document.getElementById('tab-'+localStorage.getItem('tab')))openTab(localStorage.getItem('tab'));
 frame();status();settings();
 </script></body></html>)HTML";
 
@@ -183,17 +259,39 @@ void writePanel(JsonObject out, const PanelConfig& p) {
   out["offsetY"] = p.offsetY;
 }
 
+// Must match HTTPUpdateServer's list: collectHeaders replaces, not appends.
+const char* kOriginHeaders[] = {"Origin", "Host"};
+
 void writeDisplay(JsonObject out, const DisplayConfig& d) {
   out["showRim"] = d.showRim;
   out["textMode"] = d.textMode;
   out["textContent"] = d.textContent;
   out["textFont"] = d.textFont;
   out["textPx"] = d.textPx;
+  out["idleMode"] = d.idleMode;
+  out["message"] = d.message;
+  out["imagePx"] = kFrameSize;
   JsonArray fonts = out["fonts"].to<JsonArray>();
   for (int i = 0; i < TextLayer::fontCount(); ++i) fonts.add(TextLayer::fontName(i));
 }
 
 }  // namespace
+
+// A browser sends Origin on cross-site POSTs; tools like curl send none.
+bool PreviewServer::sameOrigin() {
+  const String origin = server_.header("Origin");
+  return origin.isEmpty() || origin == "http://" + server_.header("Host");
+}
+
+void PreviewServer::onPost(const char* path, std::function<void()> handler) {
+  server_.on(path, HTTP_POST, [this, handler] {
+    if (!sameOrigin()) {
+      server_.send(403, "text/plain", "Cross-site request refused");
+      return;
+    }
+    handler();
+  });
+}
 
 void PreviewServer::begin() {
   latest_ = static_cast<Frame*>(heap_caps_calloc(1, sizeof(Frame), MALLOC_CAP_SPIRAM));
@@ -209,13 +307,22 @@ void PreviewServer::begin() {
   server_.on("/frame", HTTP_GET, [this] { sendFrame(); });
   server_.on("/status", HTTP_GET, [this] { sendStatus(); });
   server_.on("/settings", HTTP_GET, [this] { sendSettings(); });
-  server_.on("/settings", HTTP_POST, [this] { updateSettings(); });
   server_.on("/panel", HTTP_GET, [this] { sendPanel(); });
-  server_.on("/panel", HTTP_POST, [this] { updatePanel(); });
-  server_.on("/panel/reset", HTTP_POST, [this] { resetPanel(); });
   server_.on("/display", HTTP_GET, [this] { sendDisplay(settings_.display()); });
-  server_.on("/display", HTTP_POST, [this] { updateDisplay(); });
-  server_.on("/restart", HTTP_POST, [this] {
+  // Changes are refused from other sites' pages (CSRF); see sameOrigin().
+  server_.collectHeaders(kOriginHeaders, 2);
+  onPost("/settings", [this] { updateSettings(); });
+  onPost("/panel", [this] { updatePanel(); });
+  onPost("/panel/reset", [this] { resetPanel(); });
+  onPost("/display", [this] { updateDisplay(); });
+  // Picture upload: the chunk handler streams into PSRAM, then the origin is
+  // checked before anything is kept.
+  server_.on("/image", HTTP_POST, [this] { finishImageUpload(); }, [this] { receiveImageChunk(); });
+  onPost("/image/clear", [this] {
+    image_.clear();
+    sendDisplay(settings_.display());
+  });
+  onPost("/restart", [this] {
     server_.send(200, "application/json", "{\"rebooting\":true}");
     rebootRequested_ = true;
   });
@@ -355,6 +462,7 @@ void PreviewServer::sendPanelResult(bool rebooting) {
 void PreviewServer::sendDisplay(const DisplayConfig& d) {
   JsonDocument doc;
   writeDisplay(doc.to<JsonObject>(), d);
+  doc["hasImage"] = image_.has();
   String body;
   serializeJson(doc, body);
   server_.send(200, "application/json", body);
@@ -368,5 +476,38 @@ void PreviewServer::updateDisplay() {
   if (server_.hasArg("textContent")) d.textContent = server_.arg("textContent").toInt();
   if (server_.hasArg("textFont")) d.textFont = server_.arg("textFont").toInt();
   if (server_.hasArg("textPx")) d.textPx = server_.arg("textPx").toInt();
+  if (server_.hasArg("idleMode")) d.idleMode = server_.arg("idleMode").toInt();
+  if (server_.hasArg("message")) server_.arg("message").toCharArray(d.message, sizeof(d.message));
+  sendDisplay(settings_.setDisplay(d));
+}
+
+void PreviewServer::receiveImageChunk() {
+  HTTPUpload& up = server_.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    if (!upload_) upload_ = static_cast<Frame*>(heap_caps_malloc(sizeof(Frame), MALLOC_CAP_SPIRAM));
+    uploadBytes_ = 0;
+  } else if (up.status == UPLOAD_FILE_WRITE && upload_) {
+    // Anything past the frame size is counted but not stored, so it fails the size check.
+    if (uploadBytes_ + up.currentSize <= Frame::kBytes) {
+      memcpy(upload_->rgb + uploadBytes_, up.buf, up.currentSize);
+    }
+    uploadBytes_ += up.currentSize;
+  }
+}
+
+void PreviewServer::finishImageUpload() {
+  if (!sameOrigin()) {
+    server_.send(403, "text/plain", "Cross-site request refused");
+    return;
+  }
+  if (!upload_ || uploadBytes_ != Frame::kBytes) {
+    server_.send(400, "text/plain", "Expected " + String(Frame::kBytes) + " bytes of RGB, got " +
+                                        String(uploadBytes_));
+    return;
+  }
+  image_.save(upload_->rgb);
+  // Show it straight away.
+  DisplayConfig d = settings_.display();
+  d.idleMode = 5;
   sendDisplay(settings_.setDisplay(d));
 }

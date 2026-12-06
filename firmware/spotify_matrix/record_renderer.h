@@ -32,8 +32,13 @@ struct RecordText {
   float slidePx = 0;  // pop-up only: pixels below its resting place
 };
 
-void renderRecord(const ArtImage& art, float angleDeg, const RecordStyle& style,
+// art may be null: then an empty record (grey lip and centre dot on black).
+void renderRecord(const ArtImage* art, float angleDeg, const RecordStyle& style,
                   const RecordText& text, Frame& out);
+
+// Draws only the text, per style, over whatever out already holds (used on
+// idle screens). Layouts tied to the disc fall back to the band.
+void renderTextOverlay(const RecordStyle& style, const RecordText& text, Frame& out);
 
 // Static colour bars and grey ramp for checking wiring, colour order and timing.
 void renderTestPattern(Frame& out);

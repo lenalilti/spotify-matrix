@@ -7,7 +7,9 @@
 // One line of text rendered once into an 8-bit coverage bitmap that
 // renderers can sample as it scrolls. Any font can be drawn at any capital
 // height: pixel fonts at their native height stay crisp, other sizes are
-// area-resampled, which anti-aliases the edges.
+// area-resampled, which anti-aliases the edges. Lines containing Hebrew are
+// laid out right to left where needed and drawn in the Pixel 5x7 font, the
+// only one with Hebrew letters.
 class TextLayer {
  public:
   static constexpr int kGap = 16;           // blank pixels between scrolling repeats
@@ -26,6 +28,7 @@ class TextLayer {
   int height() const { return height_; }
   int period() const { return width_ + kGap; }  // scroll distance before it repeats
   uint8_t alpha(int u, int v) const;            // 0-255 coverage, 0 outside the bitmap
+  bool rtl() const { return rtl_; }             // reads right to left: start right, scroll right
 
  private:
   String text_;
@@ -33,9 +36,6 @@ class TextLayer {
   uint8_t capPx_ = 0;
   int width_ = 0;
   int height_ = kDefaultHeight;
+  bool rtl_ = false;
   std::vector<uint8_t> alpha_;  // width_ x height_, row-major
 };
-
-// Maps UTF-8 to the fonts' ASCII: Latin accents lose their marks (é -> e),
-// typographic quotes and dashes become plain ones, anything else becomes '?'.
-String toDisplayAscii(const String& utf8);

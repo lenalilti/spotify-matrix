@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <vector>
 
-#include "idle_scene.h"
 
 namespace {
 
@@ -33,6 +32,9 @@ constexpr Rgb kLabelFill{16, 16, 16};
 constexpr uint8_t kLabelFillAlpha = 210;
 constexpr Rgb kLabelEdge{220, 220, 220};
 constexpr uint8_t kLabelEdgeAlpha = 90;
+constexpr Rgb kEmptyLip{55, 55, 55};  // empty record outline
+constexpr Rgb kEmptyDot{18, 18, 18};  // empty record centre
+constexpr float kEmptyDotRadius = 3.5f;
 constexpr Rgb kText{235, 235, 235};
 constexpr uint8_t kBandAlpha = 170;  // darkening behind band text
 constexpr Rgb kSubText{130, 130, 130};  // artist line, dimmer than the title
@@ -75,6 +77,11 @@ void forEachInRing(float cx, float cy, float inner, float outer, Fn fn) {
 }
 
 uint8_t scaleAlpha(uint8_t alpha, float coverage) { return (uint8_t)(alpha * coverage + 0.5f); }
+
+void drawRing(Frame& f, float cx, float cy, float inner, float outer, Rgb color) {
+  forEachInRing(cx, cy, inner, outer,
+                [&](int x, int y, float cov) { f.blend(x, y, color, scaleAlpha(255, cov)); });
+}
 
 // Where the disc sits for a style; it shrinks to leave room for the text.
 struct DiscGeometry {
@@ -266,11 +273,17 @@ float wrap(float value, int period) {
 void drawTextRow(const TextLayer& text, int left, int span, int top, float scrollPx,
                  Rgb color, uint8_t alpha, Frame& out) {
   const bool fits = text.width() <= span;
-  const int origin = fits ? (span - text.width()) / 2 : -(int)wrap(scrollPx, text.period());
+  const int period = text.period();
+  const int scrolled = (int)wrap(scrollPx, period);
+  // Left-to-right text starts at the left and moves left; right-to-left text
+  // starts at the right and moves right.
+  const int origin = fits ? (span - text.width()) / 2
+                     : text.rtl() ? span - text.width() + scrolled
+                                  : -scrolled;
   for (int v = 0; v < text.height(); ++v) {
     for (int x = 0; x < span; ++x) {
       int u = x - origin;
-      if (!fits) u %= text.period();  // the next repeat follows after kGap
+      if (!fits) u = (u % period + period) % period;  // the next repeat follows after kGap
       const uint8_t a = text.alpha(u, v);
       if (a) out.blend(left + x, top + v, color, a * alpha / 255);
     }
@@ -308,7 +321,7 @@ float textCoverage(const TextLayer& text, float u, float v) {
 // Text bent around the disc, reading clockwise and centred at the top.
 void drawTextRing(const RecordOverlay& overlay, const TextLayer& text, float scrollPx, Frame& out) {
   const bool fits = text.width() <= overlay.ringLength;
-  const float shift = fits ? text.width() / 2.0f : scrollPx;
+  const float shift = fits ? text.width() / 2.0f : text.rtl() ? -scrollPx : scrollPx;
   for (const auto& p : overlay.ring) {
     float u = p.u + shift;
     if (!fits) u = wrap(u, text.period());
@@ -368,18 +381,46 @@ void drawText(const RecordOverlay& overlay, const RecordText& t, Frame& out) {
   }
 }
 
+// Outline-only record on black. Anti-aliased rings are costly, so the image
+// is cached and redrawn only when the disc moves or resizes.
+void drawEmptyDisc(const DiscGeometry& g, Frame& out) {
+  static Frame* cached = nullptr;
+  static float cachedCx = -1, cachedCy = -1, cachedRadius = -1;
+  if (!cached || cachedCx != g.cx || cachedCy != g.cy || cachedRadius != g.radius) {
+    if (!cached) cached = new Frame();
+    cached->fill(kBlack);
+    drawRing(*cached, g.cx, g.cy, g.radius - kRimWidth, g.radius, kEmptyLip);
+    drawRing(*cached, g.cx, g.cy, -1.0f, kEmptyDotRadius, kEmptyDot);
+    cachedCx = g.cx;
+    cachedCy = g.cy;
+    cachedRadius = g.radius;
+  }
+  memcpy(out.rgb, cached->rgb, Frame::kBytes);
+}
+
 }  // namespace
 
-void renderRecord(const ArtImage& art, float angleDeg, const RecordStyle& style,
+void renderRecord(const ArtImage* art, float angleDeg, const RecordStyle& style,
                   const RecordText& text, Frame& out) {
-  if (art.width < 2 || art.height < 2) {
-    renderIdle(out, millis());
-    return;
-  }
   // Only layouts that shrink the disc depend on the text height.
   const RecordOverlay& overlay =
       recordOverlay(style, text.line ? text.line->height() : TextLayer::kDefaultHeight);
-  drawArt(art, angleDeg, overlay, out);
+  if (art && art->width >= 2 && art->height >= 2) {
+    drawArt(*art, angleDeg, overlay, out);
+  } else {
+    drawEmptyDisc(overlay.disc, out);
+  }
+  drawText(overlay, text, out);
+}
+
+void renderTextOverlay(const RecordStyle& style, const RecordText& text, Frame& out) {
+  RecordStyle overlayStyle = style;
+  // Strip and ring only make sense around a disc; the band reads well on anything.
+  if (style.text == TextPlacement::kStripBelow || style.text == TextPlacement::kAroundDisc) {
+    overlayStyle.text = TextPlacement::kBandOverDisc;
+  }
+  const RecordOverlay& overlay =
+      recordOverlay(overlayStyle, text.line ? text.line->height() : TextLayer::kDefaultHeight);
   drawText(overlay, text, out);
 }
 
