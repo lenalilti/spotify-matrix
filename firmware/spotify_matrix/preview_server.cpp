@@ -359,6 +359,16 @@ bool PreviewServer::sameOrigin() {
   return origin.isEmpty() || origin == "http://" + server_.header("Host");
 }
 
+// Reads are refused under a foreign Host too, so a rebound site cannot read
+// status or Wi-Fi details.
+void PreviewServer::onGet(const char* path, std::function<void()> handler) {
+  server_.on(path, HTTP_GET, [this, handler] {
+    if (addressedToUs()) return handler();
+    if (wifi_.setupMode()) return redirectToSetup();
+    server_.send(403, "text/plain", "Unknown host");
+  });
+}
+
 void PreviewServer::onPost(const char* path, std::function<void()> handler) {
   server_.on(path, HTTP_POST, [this, handler] {
     if (!sameOrigin()) {
@@ -376,8 +386,8 @@ void PreviewServer::begin() {
     LOG("preview: no PSRAM for frame buffers, preview disabled");
     return;
   }
-  server_.on("/wifi", HTTP_GET, [this] { sendWifi(); });
-  server_.on("/wifi/scan", HTTP_GET, [this] { sendWifiScan(); });
+  onGet("/wifi", [this] { sendWifi(); });
+  onGet("/wifi/scan", [this] { sendWifiScan(); });
   onPost("/wifi/save", [this] {
     if (!wifi_.saveNetwork(server_.arg("ssid"), server_.arg("password"))) {
       server_.send(400, "text/plain", "Could not save: name missing or the list is full (forget one first)");
@@ -398,11 +408,11 @@ void PreviewServer::begin() {
     server_.sendHeader("Cache-Control", "no-store");  // always serve the current UI after OTA
     server_.send(200, "text/html", kPage);
   });
-  server_.on("/frame", HTTP_GET, [this] { sendFrame(); });
-  server_.on("/status", HTTP_GET, [this] { sendStatus(); });
-  server_.on("/settings", HTTP_GET, [this] { sendSettings(); });
-  server_.on("/panel", HTTP_GET, [this] { sendPanel(); });
-  server_.on("/display", HTTP_GET, [this] { sendDisplay(settings_.display()); });
+  onGet("/frame", [this] { sendFrame(); });
+  onGet("/status", [this] { sendStatus(); });
+  onGet("/settings", [this] { sendSettings(); });
+  onGet("/panel", [this] { sendPanel(); });
+  onGet("/display", [this] { sendDisplay(settings_.display()); });
   // Changes are refused from other sites' pages (CSRF); see sameOrigin().
   server_.collectHeaders(kOriginHeaders, 2);
   onPost("/settings", [this] { updateSettings(); });

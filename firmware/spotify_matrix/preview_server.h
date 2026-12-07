@@ -43,6 +43,7 @@ class PreviewServer {
   bool addressedToUs();
   bool sameOrigin();
   // Registers a POST route that refuses cross-site requests.
+  void onGet(const char* path, std::function<void()> handler);
   void onPost(const char* path, std::function<void()> handler);
   void sendFrame();
   void sendStatus();

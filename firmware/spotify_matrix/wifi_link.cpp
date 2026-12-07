@@ -15,6 +15,10 @@ constexpr uint16_t kDnsPort = 53;
 // briefly interrupts the access point, so not too often.
 constexpr uint32_t kSetupRetryMs = 60000;
 constexpr uint32_t kRetryConnectMs = 8000;
+// Generated setup password: long enough to resist offline guessing, and
+// without look-alike characters (0/o, 1/l/i) so it reads well on the panel.
+constexpr size_t kSetupPasswordLen = 12;
+constexpr char kSetupPasswordChars[] = "abcdefghjkmnpqrstuvwxyz23456789";
 
 String savedKey(char kind, size_t i) { return String(kind) + i; }
 
@@ -174,7 +178,7 @@ void WifiLink::startSetupPortal() {
 }
 
 // A configured password must meet WPA2's 8-character minimum; otherwise use a
-// random 8-digit one, generated once and kept so phones can remember it.
+// random one, generated once and kept so phones can remember it.
 void WifiLink::loadSetupPassword() {
   if (strlen(MATRIX_SETUP_AP_PASSWORD) >= 8) {
     setupPassword_ = MATRIX_SETUP_AP_PASSWORD;
@@ -183,10 +187,12 @@ void WifiLink::loadSetupPassword() {
   Preferences prefs;
   prefs.begin(kPrefsNamespace, false);
   setupPassword_ = prefs.getString("ap_pass", "");
-  if (setupPassword_.length() < 8) {
-    char digits[9];
-    snprintf(digits, sizeof(digits), "%08lu", (unsigned long)(esp_random() % 100000000UL));
-    setupPassword_ = digits;
+  if (setupPassword_.length() != kSetupPasswordLen) {
+    constexpr size_t kAlphabet = sizeof(kSetupPasswordChars) - 1;
+    setupPassword_ = "";
+    for (size_t i = 0; i < kSetupPasswordLen; ++i) {
+      setupPassword_ += kSetupPasswordChars[esp_random() % kAlphabet];  // hardware RNG
+    }
     prefs.putString("ap_pass", setupPassword_);
   }
   prefs.end();
