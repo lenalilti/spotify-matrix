@@ -30,14 +30,17 @@ constexpr const char* kKeyTextFont = "d_font";
 constexpr const char* kKeyTextPx = "d_px";
 constexpr const char* kKeyIdleMode = "d_idle";
 constexpr const char* kKeyMessage = "d_msg";
+constexpr const char* kKeyHanukkahNight = "d_night";
+constexpr const char* kKeyColorDepth = "p_depth";
 constexpr uint8_t kTextModeCount = 5;
 constexpr uint8_t kTextContentCount = 3;
-constexpr uint8_t kIdleModeCount = 6;
+constexpr uint8_t kIdleModeCount = 7;
 
 DisplayConfig sanitize(DisplayConfig c) {
   if (c.textMode >= kTextModeCount) c.textMode = 0;
   if (c.textContent >= kTextContentCount) c.textContent = 0;
   if (c.idleMode >= kIdleModeCount) c.idleMode = 0;
+  c.hanukkahNight = constrain(c.hanukkahNight, 1, 8);
   if (c.textFont >= TextLayer::fontCount()) c.textFont = 0;
   c.textPx = constrain(c.textPx, TextLayer::kMinCapPx, TextLayer::kMaxCapPx);
   return c;
@@ -66,6 +69,7 @@ PanelConfig sanitize(PanelConfig c) {
   if (c.scanSegment != 8 && c.scanSegment != 16 && c.scanSegment != 32) c.scanSegment = 0;
   c.offsetX = constrain(c.offsetX, -kMaxOffset, kMaxOffset);
   c.offsetY = constrain(c.offsetY, -kMaxOffset, kMaxOffset);
+  c.colorDepth = constrain(c.colorDepth, 4, 8);
   return c;
 }
 
@@ -83,6 +87,7 @@ PanelConfig buildDefaults() {
   c.scanSwapHalves = MATRIX_SCAN_SWAP_HALVES;
   c.offsetX = MATRIX_OFFSET_X;
   c.offsetY = MATRIX_OFFSET_Y;
+  c.colorDepth = MATRIX_COLOR_DEPTH_BITS;
   return sanitize(c);
 }
 
@@ -108,6 +113,7 @@ void RuntimeSettings::begin() {
   c.scanSwapHalves = prefs.getBool(kKeyScanSwap, defaults.scanSwapHalves);
   c.offsetX = prefs.getChar(kKeyOffsetX, defaults.offsetX);
   c.offsetY = prefs.getChar(kKeyOffsetY, defaults.offsetY);
+  c.colorDepth = prefs.getUChar(kKeyColorDepth, defaults.colorDepth);
 
   DisplayConfig d;
   d.showRim = prefs.getBool(kKeyShowRim, MATRIX_SHOW_RIM);
@@ -116,6 +122,7 @@ void RuntimeSettings::begin() {
   d.textFont = prefs.getUChar(kKeyTextFont, MATRIX_TEXT_FONT);
   d.textPx = prefs.getUChar(kKeyTextPx, MATRIX_TEXT_PX);
   d.idleMode = prefs.getUChar(kKeyIdleMode, MATRIX_IDLE_MODE);
+  d.hanukkahNight = prefs.getUChar(kKeyHanukkahNight, MATRIX_HANUKKAH_NIGHT);
   prefs.getString(kKeyMessage, "").toCharArray(d.message, sizeof(d.message));
   prefs.end();
 
@@ -167,6 +174,7 @@ bool RuntimeSettings::setPanel(PanelConfig config) {
   prefs.putBool(kKeyScanSwap, config.scanSwapHalves);
   prefs.putChar(kKeyOffsetX, config.offsetX);
   prefs.putChar(kKeyOffsetY, config.offsetY);
+  prefs.putUChar(kKeyColorDepth, config.colorDepth);
   prefs.end();
 
   LOG("settings: panel updated%s", needsReboot ? " (timing changed, rebooting)" : "");
@@ -197,6 +205,7 @@ DisplayConfig RuntimeSettings::setDisplay(DisplayConfig config) {
   prefs.putUChar(kKeyTextFont, config.textFont);
   prefs.putUChar(kKeyTextPx, config.textPx);
   prefs.putUChar(kKeyIdleMode, config.idleMode);
+  prefs.putUChar(kKeyHanukkahNight, config.hanukkahNight);
   prefs.putString(kKeyMessage, config.message);
   prefs.end();
   LOG("settings: display rim %d, text mode %u, content %u, font %u, %u px", config.showRim,

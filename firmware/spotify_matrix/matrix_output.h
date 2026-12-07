@@ -19,6 +19,7 @@ class MatrixOutput {
 
  private:
   void rebuildPixelMap(const PanelConfig& config);
+  void forgetHistory() { historyValid_[0] = historyValid_[1] = false; }
 
   MatrixPanel_I2S_DMA* panel_ = nullptr;
   uint8_t scanMode_ = 0;      // fixed at begin(): it sets the DMA geometry
@@ -31,4 +32,10 @@ class MatrixOutput {
   int8_t mappedOffsetY_ = 0;
   struct Point { int16_t x, y; };
   std::vector<Point> pixelMap_;  // frame (x, y) -> DMA (x, y)
+  // What each DMA buffer currently holds, so unchanged pixels are skipped.
+  // With double buffering the back buffer holds the frame from two flips ago.
+  Frame* history_[2] = {nullptr, nullptr};
+  bool historyValid_[2] = {false, false};
+  int backBuffer_ = 0;
+  uint8_t mappedChannels_[3] = {255, 255, 255};
 };

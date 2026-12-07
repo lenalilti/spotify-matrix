@@ -22,11 +22,14 @@ struct PanelConfig {
   bool scanSwapHalves = false;  // 1/16 modes: swap which half gets each band
   int8_t offsetX = 0;  // shifts the picture on the panel, pixels (wraps at the edges)
   int8_t offsetY = 0;
+  // Bits per colour channel (4-8). Fewer bits draw faster and refresh
+  // more often; 8 gives the smoothest dark gradients.
+  uint8_t colorDepth = 8;
 
   bool timingDiffers(const PanelConfig& other) const {
     return clockPhase != other.clockPhase || clockMHz != other.clockMHz ||
            latchBlanking != other.latchBlanking || fm6126a != other.fm6126a ||
-           scanMode != other.scanMode;
+           scanMode != other.scanMode || colorDepth != other.colorDepth;
   }
 };
 
@@ -38,8 +41,9 @@ struct DisplayConfig {
   uint8_t textFont = 0;     // index into TextLayer's font list
   uint8_t textPx = 5;       // capital letter height, pixels
   // Nothing playing: 0 empty record, 1 70s scenes, 2 blank, 3 fish tank,
-  // 4 orange glow, 5 uploaded image.
+  // 4 orange glow, 5 uploaded image, 6 Hanukkiah.
   uint8_t idleMode = 0;
+  uint8_t hanukkahNight = 1;  // 1-8: candles lit besides the shamash
   // Custom text shown instead of the song name while set (UTF-8, "" = none).
   static constexpr size_t kMessageSize = 121;
   char message[kMessageSize] = "";

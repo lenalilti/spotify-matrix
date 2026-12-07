@@ -46,7 +46,8 @@ EXPORTED_PREFIXES = ("MATRIX_", "WIFI_", "SPOTIFY_")
 # Used by this tool or the Python script only; never compiled into firmware.
 HOST_ONLY_KEYS = {"MATRIX_UPLOAD_PORT", "MATRIX_FQBN", "MATRIX_MONITOR_BAUD", "MATRIX_OTA_HOST", "SPOTIFY_REDIRECT_URI"}
 # MATRIX_* values that must stay strings even if they look numeric.
-STRING_KEYS = {"MATRIX_HOSTNAME", "MATRIX_OTA_PASSWORD", "MATRIX_COLOR_ORDER"}
+STRING_KEYS = {"MATRIX_HOSTNAME", "MATRIX_OTA_PASSWORD", "MATRIX_COLOR_ORDER", "MATRIX_SETUP_AP_SSID",
+               "MATRIX_SETUP_AP_PASSWORD"}
 NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 
 

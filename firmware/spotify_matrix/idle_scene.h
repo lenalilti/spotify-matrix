@@ -16,3 +16,7 @@ void renderFishTank(Frame& out, uint32_t nowMs);
 
 // One big soft orange glow that glides around and slowly shifts hue.
 void renderOrangeBlob(Frame& out, uint32_t nowMs);
+
+// Hanukkah menorah: the shamash plus `night` (1-8) candles, lit from the
+// right, with flickering flames.
+void renderHanukkiah(Frame& out, uint32_t nowMs, uint8_t night);

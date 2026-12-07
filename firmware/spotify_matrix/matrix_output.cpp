@@ -65,6 +65,7 @@ bool MatrixOutput::begin(const PanelConfig& config) {
                     HUB75_I2S_CFG::TYPE138,
                     true,  // double buffer: draw to the back buffer, then flip
                     toClockSpeed(config.clockMHz), config.latchBlanking, config.clockPhase);
+  cfg.setPixelColorDepthBits(config.colorDepth);
 
   auto* panel = new MatrixPanel_I2S_DMA(cfg);
   if (!panel->begin()) {
@@ -73,16 +74,23 @@ bool MatrixOutput::begin(const PanelConfig& config) {
     return false;
   }
   panel_ = panel;
+  history_[0] = new Frame();  // PSRAM
+  history_[1] = new Frame();
   apply(config);
   panel_->clearScreen();
-  LOG("panel: %dx%d (DMA %ux%u, scan mode %u), %u MHz, phase %d, latch %u, %s",
+  LOG("panel: %dx%d (DMA %ux%u, scan mode %u), %u MHz, phase %d, latch %u, %u-bit colour, %s",
       MATRIX_PANEL_WIDTH, MATRIX_PANEL_HEIGHT, dmaWidth, dmaHeight, scanMode_, config.clockMHz,
-      config.clockPhase, cfg.latch_blanking, config.fm6126a ? "FM6126A" : "shift register");
+      config.clockPhase, cfg.latch_blanking, config.colorDepth,
+      config.fm6126a ? "FM6126A" : "shift register");
   return true;
 }
 
 void MatrixOutput::apply(const PanelConfig& config) {
   for (int i = 0; i < 3; ++i) channelMap_[i] = channelIndex(config.colorOrder[i]);
+  if (memcmp(channelMap_, mappedChannels_, sizeof(channelMap_)) != 0) {
+    memcpy(mappedChannels_, channelMap_, sizeof(channelMap_));
+    forgetHistory();  // every pixel's colour changes
+  }
   if (config.scanSegment != mappedSegment_ || config.scanSwapHalves != mappedSwap_ ||
       config.offsetX != mappedOffsetX_ || config.offsetY != mappedOffsetY_) {
     rebuildPixelMap(config);
@@ -108,15 +116,25 @@ void MatrixOutput::rebuildPixelMap(const PanelConfig& config) {
   mappedSwap_ = config.scanSwapHalves;
   mappedOffsetX_ = config.offsetX;
   mappedOffsetY_ = config.offsetY;
+  forgetHistory();  // pixels moved
 }
 
 void MatrixOutput::show(const Frame& frame) {
   if (!panel_) return;
+  // Writing a pixel into the DMA buffer is the slow part, so only write the
+  // ones that differ from what this buffer already shows.
+  Frame& previous = *history_[backBuffer_];
+  const bool valid = historyValid_[backBuffer_];
   const uint8_t r = channelMap_[0], g = channelMap_[1], b = channelMap_[2];
   const uint8_t* p = frame.rgb;
+  const uint8_t* old = previous.rgb;
   const Point* target = pixelMap_.data();
-  for (int i = 0; i < kFrameSize * kFrameSize; ++i, p += 3, ++target) {
+  for (int i = 0; i < kFrameSize * kFrameSize; ++i, p += 3, old += 3, ++target) {
+    if (valid && p[0] == old[0] && p[1] == old[1] && p[2] == old[2]) continue;
     panel_->drawPixelRGB888(target->x, target->y, p[r], p[g], p[b]);
   }
+  memcpy(previous.rgb, frame.rgb, Frame::kBytes);
+  historyValid_[backBuffer_] = true;
   panel_->flipDMABuffer();
+  backBuffer_ ^= 1;
 }

@@ -9,6 +9,7 @@
 
 #include "frame.h"
 #include "idle_image.h"
+#include "wifi_link.h"
 #include "playback_state.h"
 #include "runtime_settings.h"
 
@@ -22,13 +23,16 @@
 //   /display   GET record look (lip, song name), POST fields to change it
 //   /image     POST a raw RGB888 frame-sized picture for the idle screen
 //   /image/clear  POST: remove it
+//   /wifi      GET status and saved networks; /wifi/scan GET nearby networks
+//   /wifi/save, /wifi/forget  POST ssid (+ password) to add or remove one
 //   /restart   POST: reboot the board
 //   /update    firmware upload over Wi-Fi, if MATRIX_OTA_PASSWORD is set
 // Runs in its own task on core 0 so slow clients never stall rendering.
 class PreviewServer {
  public:
-  PreviewServer(const PlaybackState& state, RuntimeSettings& settings, IdleImage& image)
-      : state_(state), settings_(settings), image_(image) {}
+  PreviewServer(const PlaybackState& state, RuntimeSettings& settings, IdleImage& image,
+                WifiLink& wifi)
+      : state_(state), settings_(settings), image_(image), wifi_(wifi) {}
 
   void begin();
   // Called by the render loop after each frame; cheap copy under a lock.
@@ -52,10 +56,14 @@ class PreviewServer {
   void updateDisplay();
   void receiveImageChunk();
   void finishImageUpload();
+  void sendWifi();
+  void sendWifiScan();
+  void redirectToSetup();
 
   const PlaybackState& state_;
   RuntimeSettings& settings_;
   IdleImage& image_;
+  WifiLink& wifi_;
   WebServer server_{80};
   HTTPUpdateServer updater_;
   std::atomic<bool> rebootRequested_{false};

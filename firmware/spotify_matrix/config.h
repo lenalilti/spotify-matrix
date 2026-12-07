@@ -101,9 +101,13 @@
 #define MATRIX_TEXT_SCROLL_PX_S 16
 #endif
 // Idle screen (nothing playing): 0 = empty record, 1 = 70s scenes, 2 = blank,
-// 3 = fish tank, 4 = orange glow, 5 = uploaded image.
+// 3 = fish tank, 4 = orange glow, 5 = uploaded image, 6 = Hanukkiah.
 #ifndef MATRIX_IDLE_MODE
 #define MATRIX_IDLE_MODE 0
+#endif
+// Hanukkiah: night of Hanukkah (1-8), also set on the page's Idle tab.
+#ifndef MATRIX_HANUKKAH_NIGHT
+#define MATRIX_HANUKKAH_NIGHT 1
 #endif
 // 70s scenes: seconds per scene and cross-fade time.
 #ifndef MATRIX_IDLE_SCENE_S
@@ -179,6 +183,18 @@
 #endif
 #ifndef MATRIX_OFFSET_Y
 #define MATRIX_OFFSET_Y 0
+#endif
+// Bits per colour channel (4-8): fewer is faster, 8 is smoothest. Live on the Panel tab.
+#ifndef MATRIX_COLOR_DEPTH_BITS
+#define MATRIX_COLOR_DEPTH_BITS 7
+#endif
+// Setup Wi-Fi the board opens when no known network is in range. Without a
+// password of 8+ characters here, the board makes up one and shows it on the panel.
+#ifndef MATRIX_SETUP_AP_SSID
+#define MATRIX_SETUP_AP_SSID "Spotify-Matrix-Setup"
+#endif
+#ifndef MATRIX_SETUP_AP_PASSWORD
+#define MATRIX_SETUP_AP_PASSWORD ""
 #endif
 #ifndef MATRIX_COLOR_ORDER
 #define MATRIX_COLOR_ORDER "RGB"

@@ -30,6 +30,7 @@ enum IdleMode : uint8_t {
   kIdleFishTank = 3,
   kIdleOrangeBlob = 4,
   kIdleImage = 5,
+  kIdleHanukkiah = 6,
 };
 
 Frame frame;
@@ -39,7 +40,8 @@ RuntimeSettings settings;
 SpotifyClient spotify(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
                       MATRIX_ART_MIN_SOURCE_PX);
 IdleImage idleImage;
-PreviewServer preview(playback, settings, idleImage);
+WifiLink wifi;
+PreviewServer preview(playback, settings, idleImage, wifi);
 
 TextLayer trackText;   // the name; the title in pop-up mode
 TextLayer artistText;  // pop-up mode only
@@ -88,12 +90,13 @@ void advanceScroll(float& scrollPx, const TextLayer& layer, float elapsedMs) {
 }
 
 // Full-screen idle choices (the empty record is drawn by renderRecord).
-void renderIdleBackground(uint8_t mode) {
+void renderIdleBackground(const DisplayConfig& display) {
   const uint32_t now = millis();
-  switch (mode) {
+  switch (display.idleMode) {
     case kIdleSeventies: renderSeventies(frame, now); break;
     case kIdleFishTank: renderFishTank(frame, now); break;
     case kIdleOrangeBlob: renderOrangeBlob(frame, now); break;
+    case kIdleHanukkiah: renderHanukkiah(frame, now, display.hanukkahNight); break;
     case kIdleImage:
       if (!idleImage.draw(frame)) frame.fill({0, 0, 0});
       break;
@@ -101,9 +104,32 @@ void renderIdleBackground(uint8_t mode) {
   }
 }
 
+// Setup mode: the network to join and its password, so only someone at the
+// panel can connect.
+void renderWifiSetup(const DisplayConfig& display) {
+  frame.fill({0, 0, 0});
+  trackText.setText("Wi-Fi: " + wifi.setupSsid(), display.textFont, display.textPx);
+  artistText.setText("Password " + wifi.setupPassword(), display.textFont, display.textPx);
+  RecordStyle style;
+  style.text = TextPlacement::kPopup;
+  RecordText text;
+  text.line = &trackText;
+  text.subLine = &artistText;
+  text.scrollPx = textScrollPx;
+  text.subScrollPx = artistScrollPx;
+  renderTextOverlay(style, text, frame);
+}
+
 void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   if (panel.testPattern) {
     renderTestPattern(frame);
+    return;
+  }
+  if (wifi.setupMode()) {
+    textScrollPx += MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f;
+    artistScrollPx = textScrollPx;
+    renderWifiSetup(settings.display());
+    lastPlacement = TextPlacement::kOff;  // re-show the song name afterwards
     return;
   }
 
@@ -154,7 +180,7 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   if (snap.art || display.idleMode == kIdleEmptyRecord) {
     renderRecord(snap.art.get(), angleDeg, style, text, frame);
   } else {
-    renderIdleBackground(display.idleMode);
+    renderIdleBackground(display);
     renderTextOverlay(style, text, frame);
   }
 }
@@ -176,7 +202,7 @@ void setup() {
   renderRecord(nullptr, 0, RecordStyle{}, RecordText{}, frame);
   matrix.show(frame);
 
-  connectWifi(WIFI_SSID, WIFI_PASSWORD, MATRIX_HOSTNAME, MATRIX_WIFI_CONNECT_TIMEOUT_S * 1000);
+  wifi.begin(WIFI_SSID, WIFI_PASSWORD, MATRIX_HOSTNAME, MATRIX_WIFI_CONNECT_TIMEOUT_S * 1000);
   // Start even if Wi-Fi is still connecting: the server answers once it is up.
   if (MATRIX_PREVIEW_ENABLED) preview.begin();
 

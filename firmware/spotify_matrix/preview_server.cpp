@@ -36,13 +36,13 @@ button:hover{background:#333}
 .grid{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center}
 input[type=range]{width:100%}
 textarea{box-sizing:border-box;width:100%;font:inherit}
-select,input[type=number],textarea{background:#222;color:#ddd;border:1px solid #444;border-radius:4px;padding:6px}
+select,input[type=number],input[type=text],input[type=password],textarea{background:#222;color:#ddd;border:1px solid #444;border-radius:4px;padding:6px}
 .hint{color:#888;font-size:12px}
 </style></head><body>
 <canvas id="c"></canvas><div id="track"></div><div id="perf"></div>
 <nav class="tabs">
   <button data-tab="playing" class="on">Playing</button><button data-tab="idle">Idle</button>
-  <button data-tab="message">Message</button><button data-tab="panel">Panel</button>
+  <button data-tab="message">Message</button><button data-tab="wifi">Wi-Fi</button><button data-tab="panel">Panel</button>
 </nav>
 
 <section class="tab on" id="tab-playing">
@@ -64,17 +64,19 @@ select,input[type=number],textarea{background:#222;color:#ddd;border:1px solid #
   <div class="grid">
     <label for="idleMode">When nothing is playing</label><select id="idleMode">
       <option value="0">Empty record</option><option value="3">Fish tank</option><option value="4">Orange glow</option>
-      <option value="5">My picture</option><option value="1">70s scenes</option><option value="2">Blank screen</option></select>
+      <option value="5">My picture</option><option value="6">Hanukkiah</option><option value="1">70s scenes</option><option value="2">Blank screen</option></select>
   </div>
+  <div class="grid" id="nightBox"><label for="hanukkahNight">Night of Hanukkah</label><select id="hanukkahNight">
+    <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
   <div id="imageBox">
     <div class="grid">
       <label for="imageFile">Picture</label><input id="imageFile" type="file" accept="image/*">
       <label for="imageFit">Fit</label><select id="imageFit">
         <option value="cover">Fill (crop edges)</option><option value="contain">Whole picture (black bars)</option></select>
     </div>
-    <div class="presets"><button id="clearImage">Remove picture</button></div>
     <div class="hint" id="imageStatus"></div>
   </div>
+  <div class="presets"><button id="clearImage">Clear saved picture</button></div>
   <div class="hint">A message from the Message tab shows on top of whichever you pick.</div>
 </section>
 
@@ -82,6 +84,20 @@ select,input[type=number],textarea{background:#222;color:#ddd;border:1px solid #
   <textarea id="message" maxlength="120" rows="3" placeholder="Your own message, shown instead of the song name"></textarea>
   <div class="presets"><button id="showMessage">Show message</button><button id="clearMessage">Clear</button></div>
   <div class="hint">Uses the Song name layout and font from the Playing tab (a band if the layout is Off or on idle screens). Stays up until cleared.</div>
+</section>
+
+<section class="tab" id="tab-wifi">
+  <div id="wifiStatus"></div>
+  <div><b>Saved networks</b> <span class="hint">(joined automatically when in range)</span></div>
+  <div id="wifiSaved"></div>
+  <div class="presets"><button id="wifiScan">Find networks</button></div>
+  <div id="wifiFound"></div>
+  <div class="grid">
+    <label for="wifiSsid">Network</label><input id="wifiSsid" type="text" autocapitalize="off">
+    <label for="wifiPassword">Password</label><input id="wifiPassword" type="password">
+  </div>
+  <div class="presets"><button id="wifiSave">Save network</button></div>
+  <div class="hint">If no saved network is in range, the board opens its own Wi-Fi called <b id="setupName"></b>: join it from your phone and this page opens to pick a network.</div>
 </section>
 
 <section class="tab" id="tab-panel">
@@ -105,6 +121,8 @@ select,input[type=number],textarea{background:#222;color:#ddd;border:1px solid #
   <label for="scanSwapHalves">1/16 swap halves</label><input id="scanSwapHalves" type="checkbox">
   <label for="offsetX">Shift left/right</label><input id="offsetX" type="number" min="-8" max="8" step="1">
   <label for="offsetY">Shift up/down</label><input id="offsetY" type="number" min="-8" max="8" step="1">
+  <label for="colorDepth">Colour depth *</label><select id="colorDepth">
+    <option value="8">8-bit (smoothest)</option><option value="7">7-bit</option><option value="6">6-bit</option><option value="5">5-bit (fastest)</option></select>
 </div>
 <div class="hint">Changes apply immediately. * Restarts the board (about 5 s).</div>
 <div class="presets">
@@ -147,7 +165,7 @@ async function settings(){
   const box=document.getElementById('presets');
   for(const [label,v] of presets){const b=document.createElement('button');b.textContent=label;b.onclick=()=>setRpm(v);box.appendChild(b);}
 }
-const panelFields=['testPattern','brightness','colorOrder','clockMHz','clockPhase','latchBlanking','fm6126a','scanMode','scanSegment','scanSwapHalves','offsetX','offsetY'];
+const panelFields=['testPattern','brightness','colorOrder','clockMHz','clockPhase','latchBlanking','fm6126a','scanMode','scanSegment','scanSwapHalves','offsetX','offsetY','colorDepth'];
 const panelStatus=document.getElementById('panelStatus');
 function showPanel(p){
   for(const f of panelFields){const el=document.getElementById(f);
@@ -179,7 +197,7 @@ document.getElementById('restartBoard').onclick=async()=>{
 for(const f of panelFields){const el=document.getElementById(f);el.addEventListener('change',savePanel);}
 document.getElementById('brightness').addEventListener('input',e=>document.getElementById('brightValue').textContent=e.target.value);
 loadPanel();
-const displayFields=['showRim','idleMode','textMode','textContent','textFont','textPx'];
+const displayFields=['showRim','idleMode','hanukkahNight','textMode','textContent','textFont','textPx'];
 let displayState={};
 function showDisplay(d){
   displayState=d;updateImageBox(d);
@@ -206,6 +224,8 @@ document.getElementById('clearMessage').onclick=()=>{document.getElementById('me
 const imageStatus=document.getElementById('imageStatus');
 function updateImageBox(d){
   document.getElementById('imageBox').style.display=d.idleMode==5?'':'none';
+  document.getElementById('nightBox').style.display=d.idleMode==6?'':'none';
+  document.getElementById('clearImage').disabled=!d.hasImage;
   imageStatus.textContent=d.hasImage?'A picture is saved on the board.':'No picture yet: choose one.';
 }
 async function uploadImage(){
@@ -241,6 +261,42 @@ function openTab(name){
 }
 for(const b of document.querySelectorAll('.tabs button'))b.onclick=()=>openTab(b.dataset.tab);
 if(document.getElementById('tab-'+localStorage.getItem('tab')))openTab(localStorage.getItem('tab'));
+// Wi-Fi tab.
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function showWifi(w){
+  document.getElementById('setupName').textContent=w.setupSsid;
+  document.getElementById('wifiStatus').innerHTML=w.setupMode
+    ?'<b>Setup mode:</b> no saved network in range. Pick one below.'
+    :w.online?`Connected to <b>${esc(w.ssid)}</b> (${w.ip}, signal ${w.rssi} dBm)`:'Not connected';
+  const box=document.getElementById('wifiSaved');box.innerHTML='';
+  for(const n of w.saved){
+    const row=document.createElement('div');row.className='presets';
+    row.innerHTML=`<span>${esc(n)}</span>`;
+    const b=document.createElement('button');b.textContent='Forget';
+    b.onclick=async()=>{if(confirm('Forget '+n+'?'))showWifi(await (await fetch('/wifi/forget',{method:'POST',body:new URLSearchParams({ssid:n})})).json());};
+    row.appendChild(b);box.appendChild(row);
+  }
+  if(w.defaultSsid){const d=document.createElement('div');d.className='hint';d.textContent='Built in from .env: '+w.defaultSsid;box.appendChild(d);}
+  if(w.setupMode)openTab('wifi');
+}
+async function loadWifi(){try{showWifi(await (await fetch('/wifi')).json());}catch(e){}}
+document.getElementById('wifiScan').onclick=async()=>{
+  const box=document.getElementById('wifiFound');box.textContent='Searching…';
+  const list=await (await fetch('/wifi/scan')).json();box.innerHTML='';
+  for(const n of list){
+    const b=document.createElement('button');b.textContent=`${n.ssid} (${n.rssi} dBm${n.open?', open':''})`;
+    b.onclick=()=>{document.getElementById('wifiSsid').value=n.ssid;document.getElementById('wifiPassword').focus();};
+    box.appendChild(b);
+  }
+  if(!list.length)box.textContent='No networks found.';
+};
+document.getElementById('wifiSave').onclick=async()=>{
+  const ssid=document.getElementById('wifiSsid').value.trim();if(!ssid)return;
+  const r=await fetch('/wifi/save',{method:'POST',body:new URLSearchParams({ssid,password:document.getElementById('wifiPassword').value})});
+  if(!r.ok){alert(await r.text());return;}
+  document.getElementById('wifiPassword').value='';showWifi(await r.json());
+};
+loadWifi();
 frame();status();settings();
 </script></body></html>)HTML";
 
@@ -257,6 +313,7 @@ void writePanel(JsonObject out, const PanelConfig& p) {
   out["scanSwapHalves"] = p.scanSwapHalves;
   out["offsetX"] = p.offsetX;
   out["offsetY"] = p.offsetY;
+  out["colorDepth"] = p.colorDepth;
 }
 
 // Must match HTTPUpdateServer's list: collectHeaders replaces, not appends.
@@ -269,6 +326,7 @@ void writeDisplay(JsonObject out, const DisplayConfig& d) {
   out["textFont"] = d.textFont;
   out["textPx"] = d.textPx;
   out["idleMode"] = d.idleMode;
+  out["hanukkahNight"] = d.hanukkahNight;
   out["message"] = d.message;
   out["imagePx"] = kFrameSize;
   JsonArray fonts = out["fonts"].to<JsonArray>();
@@ -277,13 +335,21 @@ void writeDisplay(JsonObject out, const DisplayConfig& d) {
 
 }  // namespace
 
-// True if the request is addressed to this board by its .local name or IP.
-// Checking Host blocks DNS rebinding, where another site's name resolves here.
+// True if the request is addressed to this board by its .local name or an
+// address of its own. Checking Host blocks DNS rebinding, where another
+// site's name resolves here.
 bool PreviewServer::addressedToUs() {
   String host = server_.header("Host");
   if (host.endsWith(":80")) host.remove(host.length() - 3);
   host.toLowerCase();
-  return host == String(MATRIX_HOSTNAME) + ".local" || host == WiFi.localIP().toString();
+  return wifi_.isOwnHost(host);
+}
+
+// Setup mode: phones probe some other site to detect a captive portal; send
+// them to the setup page instead.
+void PreviewServer::redirectToSetup() {
+  server_.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
+  server_.send(302, "text/plain", "");
 }
 
 // A browser sends Origin on cross-site POSTs; tools like curl send none.
@@ -310,7 +376,25 @@ void PreviewServer::begin() {
     LOG("preview: no PSRAM for frame buffers, preview disabled");
     return;
   }
+  server_.on("/wifi", HTTP_GET, [this] { sendWifi(); });
+  server_.on("/wifi/scan", HTTP_GET, [this] { sendWifiScan(); });
+  onPost("/wifi/save", [this] {
+    if (!wifi_.saveNetwork(server_.arg("ssid"), server_.arg("password"))) {
+      server_.send(400, "text/plain", "Could not save: name missing or the list is full (forget one first)");
+      return;
+    }
+    sendWifi();
+  });
+  onPost("/wifi/forget", [this] {
+    wifi_.forgetNetwork(server_.arg("ssid"));
+    sendWifi();
+  });
+  server_.onNotFound([this] {
+    if (wifi_.setupMode() && !addressedToUs()) return redirectToSetup();
+    server_.send(404, "text/plain", "Not found");
+  });
   server_.on("/", HTTP_GET, [this] {
+    if (wifi_.setupMode() && !addressedToUs()) return redirectToSetup();
     server_.sendHeader("Cache-Control", "no-store");  // always serve the current UI after OTA
     server_.send(200, "text/html", kPage);
   });
@@ -353,6 +437,7 @@ void PreviewServer::taskEntry(void* self) {
   auto* server = static_cast<PreviewServer*>(self);
   for (;;) {
     server->server_.handleClient();
+    server->wifi_.loop();
     if (server->rebootRequested_) {
       delay(300);  // let the HTTP response reach the browser
       ESP.restart();
@@ -453,6 +538,7 @@ void PreviewServer::updatePanel() {
   if (server_.hasArg("scanSwapHalves")) p.scanSwapHalves = server_.arg("scanSwapHalves").toInt();
   if (server_.hasArg("offsetX")) p.offsetX = constrain(server_.arg("offsetX").toInt(), -8, 8);
   if (server_.hasArg("offsetY")) p.offsetY = constrain(server_.arg("offsetY").toInt(), -8, 8);
+  if (server_.hasArg("colorDepth")) p.colorDepth = server_.arg("colorDepth").toInt();
 
   sendPanelResult(settings_.setPanel(p));
 }
@@ -487,6 +573,7 @@ void PreviewServer::updateDisplay() {
   if (server_.hasArg("textFont")) d.textFont = server_.arg("textFont").toInt();
   if (server_.hasArg("textPx")) d.textPx = server_.arg("textPx").toInt();
   if (server_.hasArg("idleMode")) d.idleMode = server_.arg("idleMode").toInt();
+  if (server_.hasArg("hanukkahNight")) d.hanukkahNight = server_.arg("hanukkahNight").toInt();
   if (server_.hasArg("message")) server_.arg("message").toCharArray(d.message, sizeof(d.message));
   sendDisplay(settings_.setDisplay(d));
 }
@@ -520,4 +607,44 @@ void PreviewServer::finishImageUpload() {
   DisplayConfig d = settings_.display();
   d.idleMode = 5;
   sendDisplay(settings_.setDisplay(d));
+}
+
+void PreviewServer::sendWifi() {
+  JsonDocument doc;
+  doc["online"] = wifi_.online();
+  doc["setupMode"] = wifi_.setupMode();
+  doc["setupSsid"] = wifi_.setupSsid();
+  doc["defaultSsid"] = WIFI_SSID;
+  if (wifi_.online()) {
+    doc["ssid"] = WiFi.SSID();
+    doc["ip"] = WiFi.localIP().toString();
+    doc["rssi"] = WiFi.RSSI();
+  }
+  JsonArray saved = doc["saved"].to<JsonArray>();
+  for (const String& n : wifi_.savedNetworks()) saved.add(n);  // names only, never passwords
+  String body;
+  serializeJson(doc, body);
+  server_.send(200, "application/json", body);
+}
+
+void PreviewServer::sendWifiScan() {
+  // Blocking scan (a few seconds); fine on the server task.
+  const int found = WiFi.scanNetworks();
+  JsonDocument doc;
+  JsonArray list = doc.to<JsonArray>();
+  for (int i = 0; i < found; ++i) {
+    const String ssid = WiFi.SSID(i);
+    if (ssid.isEmpty()) continue;  // hidden networks
+    bool duplicate = false;        // same name on several access points: keep the strongest
+    for (JsonObject n : list) duplicate |= n["ssid"] == ssid;
+    if (duplicate) continue;
+    JsonObject n = list.add<JsonObject>();
+    n["ssid"] = ssid;
+    n["rssi"] = WiFi.RSSI(i);
+    n["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+  WiFi.scanDelete();
+  String body;
+  serializeJson(doc, body);
+  server_.send(200, "application/json", body);
 }
