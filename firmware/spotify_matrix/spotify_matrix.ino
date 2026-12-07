@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "frame.h"
+#include "frame_presenter.h"
 #include "idle_image.h"
 #include "idle_scene.h"
 #include "log.h"
@@ -42,6 +43,7 @@ SpotifyClient spotify(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_
 IdleImage idleImage;
 WifiLink wifi;
 PreviewServer preview(playback, settings, idleImage, wifi);
+FramePresenter presenter(matrix, settings, preview);
 
 TextLayer trackText;   // the name; the title in pop-up mode
 TextLayer artistText;  // pop-up mode only
@@ -205,6 +207,8 @@ void setup() {
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, MATRIX_HOSTNAME, MATRIX_WIFI_CONNECT_TIMEOUT_S * 1000);
   // Start even if Wi-Fi is still connecting: the server answers once it is up.
   if (MATRIX_PREVIEW_ENABLED) preview.begin();
+  // From here on only the presenter task touches the panel.
+  presenter.begin();
 
   spotify.begin();
   if (spotify.configured()) {
@@ -227,9 +231,8 @@ void loop() {
   const float elapsedMs = lastFrameUs ? (now - lastFrameUs) / 1000.0f : 0.0f;
   lastFrameUs = now;
   const PanelConfig panel = settings.panel();
-  matrix.apply(panel);
   renderNextFrame(elapsedMs, panel);
-  const uint32_t rendered = micros();
-  matrix.show(frame);
-  preview.publish(frame, rendered - now, micros() - rendered);
+  // Hands the frame to the other core and returns, so the next one renders
+  // while this one is written to the panel.
+  presenter.submit(frame, micros() - now);
 }
