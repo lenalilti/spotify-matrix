@@ -212,9 +212,12 @@ void setup() {
 
   spotify.begin();
   if (spotify.configured()) {
-    startSpotifyPoller(spotify, playback, MATRIX_POLL_SECONDS * 1000);
+    startSpotifyPoller(spotify, playback,
+                       {MATRIX_POLL_SECONDS * 1000UL, MATRIX_IDLE_POLL_SECONDS * 1000UL,
+                        MATRIX_SLEEP_POLL_SECONDS * 1000UL, MATRIX_SLEEP_AFTER_SECONDS * 1000UL});
   } else {
     LOG("spotify: credentials missing in .env (client id/secret/refresh token), showing idle");
+    playback.setHealth({SpotifyLink::kError, "credentials missing in .env"});
   }
 }
 

@@ -13,6 +13,26 @@ struct PlaybackSnapshot {
   String artist;
 };
 
+// Health of the Spotify connection, shown on the preview page.
+enum class SpotifyLink { kStarting, kNoWifi, kOk, kRateLimited, kError };
+
+struct SpotifyHealth {
+  SpotifyLink link = SpotifyLink::kStarting;
+  String detail;             // last error message, if any
+  uint32_t retryAtMs = 0;    // millis() when a rate limit ends
+};
+
+inline const char* spotifyLinkName(SpotifyLink link) {
+  switch (link) {
+    case SpotifyLink::kStarting: return "starting";
+    case SpotifyLink::kNoWifi: return "no_wifi";
+    case SpotifyLink::kOk: return "ok";
+    case SpotifyLink::kRateLimited: return "rate_limited";
+    case SpotifyLink::kError: return "error";
+  }
+  return "unknown";
+}
+
 // Thread-safe hand-off between the Spotify poller task and the render loop.
 class PlaybackState {
  public:
@@ -26,7 +46,18 @@ class PlaybackState {
     snapshot_ = std::move(snapshot);
   }
 
+  SpotifyHealth health() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return health_;
+  }
+
+  void setHealth(SpotifyHealth health) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    health_ = std::move(health);
+  }
+
  private:
   mutable std::mutex mutex_;
   PlaybackSnapshot snapshot_;
+  SpotifyHealth health_;
 };

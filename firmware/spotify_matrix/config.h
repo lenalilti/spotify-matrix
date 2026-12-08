@@ -116,8 +116,21 @@
 #ifndef MATRIX_IDLE_FADE_MS
 #define MATRIX_IDLE_FADE_MS 2000
 #endif
+// Spotify polling. Faster polling risks a rate limit lasting hours.
 #ifndef MATRIX_POLL_SECONDS
-#define MATRIX_POLL_SECONDS 1
+#define MATRIX_POLL_SECONDS 3
+#endif
+// Used while paused or stopped, for the first MATRIX_SLEEP_AFTER_SECONDS.
+#ifndef MATRIX_IDLE_POLL_SECONDS
+#define MATRIX_IDLE_POLL_SECONDS 10
+#endif
+// Used once nothing has played for MATRIX_SLEEP_AFTER_SECONDS; also how long
+// a new session can take to appear.
+#ifndef MATRIX_SLEEP_POLL_SECONDS
+#define MATRIX_SLEEP_POLL_SECONDS 60
+#endif
+#ifndef MATRIX_SLEEP_AFTER_SECONDS
+#define MATRIX_SLEEP_AFTER_SECONDS 300
 #endif
 // Default for the preview page's test-pattern switch.
 #ifndef MATRIX_TEST_PATTERN

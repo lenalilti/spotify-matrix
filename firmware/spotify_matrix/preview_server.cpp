@@ -146,11 +146,21 @@ async function frame(){
   }catch(e){}
   setTimeout(frame,Math.max(0,33-(performance.now()-start)));
 }
+function spotifyText(s){
+  const left=x=>{const h=Math.floor(x/3600),m=Math.floor(x%3600/60);return h?`${h}h ${m}m`:`${Math.max(1,m)}m`;};
+  switch(s.spotify){
+    case 'ok':return 'Nothing playing';
+    case 'rate_limited':return `Spotify rate limit, retrying in ${left(s.spotify_retry_s)}`;
+    case 'error':return `Spotify error: ${s.spotify_error||'unknown'}`;
+    case 'no_wifi':return 'Waiting for Wi-Fi';
+    default:return 'Connecting to Spotify…';
+  }
+}
 async function status(){
   try{
     const s=await (await fetch('/status')).json();
     document.getElementById('perf').textContent=`panel ${s.fps.toFixed(0)} fps · draw ${s.render_ms.toFixed(1)} ms · output ${s.show_ms.toFixed(1)} ms`;
-    t.textContent=s.title?`${s.playing?'▶':'⏸'} ${s.artist} — ${s.title}`:'Nothing playing';
+    t.textContent=s.title?`${s.playing?'▶':'⏸'} ${s.artist} — ${s.title}`:spotifyText(s);
   }catch(e){t.textContent='offline';}
   setTimeout(status,2000);
 }
@@ -483,6 +493,13 @@ void PreviewServer::sendStatus() {
   doc["title"] = snap.title;
   doc["artist"] = snap.artist;
   doc["has_art"] = (bool)snap.art;
+  const SpotifyHealth health = state_.health();
+  doc["spotify"] = spotifyLinkName(health.link);
+  if (!health.detail.isEmpty()) doc["spotify_error"] = health.detail;
+  if (health.link == SpotifyLink::kRateLimited) {
+    const int32_t leftMs = (int32_t)(health.retryAtMs - millis());
+    doc["spotify_retry_s"] = leftMs > 0 ? leftMs / 1000 : 0;
+  }
   doc["rssi_dbm"] = WiFi.RSSI();
   doc["uptime_s"] = millis() / 1000;
   doc["free_heap"] = ESP.getFreeHeap();

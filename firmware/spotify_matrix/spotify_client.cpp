@@ -107,7 +107,10 @@ bool SpotifyClient::refreshAccessToken() {
   tls.useBuiltinCACertBundle();
   HTTPClient http;
   http.setTimeout(kHttpTimeoutMs);
-  if (!http.begin(tls, kTokenUrl)) return false;
+  if (!http.begin(tls, kTokenUrl)) {
+    lastError_ = "could not open token request";
+    return false;
+  }
 
   const String credentials = String(clientId_) + ":" + clientSecret_;
   http.addHeader("Authorization", "Basic " + base64::encode(credentials));
@@ -119,12 +122,14 @@ bool SpotifyClient::refreshAccessToken() {
 
   if (status != HTTP_CODE_OK) {
     LOG("spotify: token refresh failed, HTTP %d: %s", status, body.c_str());
+    lastError_ = "token refresh failed, HTTP " + String(status);
     return false;
   }
 
   JsonDocument doc;
   if (deserializeJson(doc, body)) {
     LOG("spotify: token response is not JSON");
+    lastError_ = "token response is not JSON";
     return false;
   }
   accessToken_ = doc["access_token"].as<String>();
@@ -137,7 +142,11 @@ bool SpotifyClient::refreshAccessToken() {
 
 PollResult SpotifyClient::pollNowPlaying(NowPlaying& out) {
   retryAfterMs_ = 0;
-  if (!configured()) return PollResult::kError;
+  lastError_ = "";
+  if (!configured()) {
+    lastError_ = "credentials missing";
+    return PollResult::kError;
+  }
   const bool expired = (int32_t)(millis() - accessExpiresAtMs_) >= 0;
   if ((accessToken_.isEmpty() || expired) && !refreshAccessToken()) return PollResult::kError;
   return requestNowPlaying(out, true);
@@ -147,7 +156,10 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
   static const char* kCollectedHeaders[] = {"Retry-After"};
   apiHttp_.setReuse(true);
   apiHttp_.setTimeout(kHttpTimeoutMs);
-  if (!apiHttp_.begin(apiTls_, kNowPlayingUrl)) return PollResult::kError;
+  if (!apiHttp_.begin(apiTls_, kNowPlayingUrl)) {
+    lastError_ = "could not open currently-playing request";
+    return PollResult::kError;
+  }
   apiHttp_.collectHeaders(kCollectedHeaders, 1);
   apiHttp_.addHeader("Authorization", "Bearer " + accessToken_);
 
@@ -164,12 +176,14 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
     const long seconds = apiHttp_.header("Retry-After").toInt();
     retryAfterMs_ = (seconds > 0 ? seconds : kDefaultRetryAfterS) * 1000UL;
     apiHttp_.end();
+    LOG("spotify: HTTP 429, Retry-After %lu s", retryAfterMs_ / 1000UL);
     return PollResult::kRateLimited;
   }
   const String body = apiHttp_.getString();
   apiHttp_.end();
   if (status != HTTP_CODE_OK) {
     LOG("spotify: currently-playing HTTP %d: %s", status, body.c_str());
+    lastError_ = "currently-playing HTTP " + String(status);
     return PollResult::kError;
   }
 
@@ -195,6 +209,7 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
   JsonDocument doc;
   if (DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
     LOG("spotify: JSON parse failed: %s", err.c_str());
+    lastError_ = String("JSON parse failed: ") + err.c_str();
     return PollResult::kError;
   }
 

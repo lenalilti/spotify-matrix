@@ -25,6 +25,8 @@ class SpotifyClient {
   bool configured() const;
   PollResult pollNowPlaying(NowPlaying& out);
   uint32_t retryAfterMs() const { return retryAfterMs_; }
+  // Why the last poll returned kError; empty otherwise.
+  const String& lastError() const { return lastError_; }
 
   // Frees the kept-alive API TLS session. TLS buffers live in internal RAM,
   // which only fits one session at a time, so call this before other HTTPS.
@@ -44,6 +46,7 @@ class SpotifyClient {
   String accessToken_;
   uint32_t accessExpiresAtMs_ = 0;
   uint32_t retryAfterMs_ = 0;
+  String lastError_;
 
   NetworkClientSecure apiTls_;  // kept alive between polls
   HTTPClient apiHttp_;
