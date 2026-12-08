@@ -17,7 +17,6 @@ constexpr float kRimWidth = kFrameSize / 32 > 1 ? kFrameSize / 32 : 1;
 constexpr float kLabelRatio = 0.18f;  // centre label radius / disc radius
 constexpr float kHoleRatio = 0.07f;   // spindle hole radius / disc radius
 constexpr int kTextGap = 1;           // blank pixels between disc and text
-constexpr int kBandTop = kFrameSize * 11 / 16;  // first row of band-over-disc text
 
 constexpr int kSamples = MATRIX_SUPERSAMPLE;
 static_assert(kSamples >= 1 && kSamples <= 4, "MATRIX_SUPERSAMPLE must be 1-4");
@@ -41,9 +40,11 @@ constexpr Rgb kSubText{130, 130, 130};  // artist line, dimmer than the title
 constexpr int kPopupMargin = 3;          // min space between box and frame edges
 constexpr int kPopupPadX = 4;            // box space left and right of the text
 constexpr int kPopupPadY = 2;            // box space above and below the text
-constexpr int kPopupLineGap = 1;         // rows between title and artist
 constexpr float kPopupRadius = 3;        // box corner radius
 constexpr uint8_t kPopupAlpha = 200;     // box darkness
+constexpr int kLineGap = 1;              // rows between stacked lines
+// Drift: vertical speed relative to horizontal, so the path rarely repeats.
+constexpr float kDriftYRatio = 0.73f;
 
 // Sub-samples per pixel edge when measuring circle coverage (4 x 4 = 16).
 constexpr int kCoverageGrid = 4;
@@ -263,9 +264,51 @@ void drawArt(const ArtImage& art, float angleDeg, const RecordOverlay& overlay, 
 }
 
 // Wraps a position into [0, period).
-float wrap(float value, int period) {
-  const float r = fmodf(value, (float)period);
+float wrap(float value, float period) {
+  const float r = fmodf(value, period);
   return r < 0 ? r + period : r;
+}
+
+// Position in [0, range] after travelling distance, bouncing off both ends.
+int bounce(float distance, int range) {
+  if (range <= 0) return 0;
+  const float p = fmodf(distance, 2.0f * range);
+  return (int)(p < range ? p : 2 * range - p);
+}
+
+struct Point {
+  int x, y;
+};
+
+// Top-left of a block of w x h pixels: centred on the frame, moved by the
+// user's offset (+x right, +y up) and kept on screen, or bouncing around
+// the frame when drifting.
+Point placeBlock(int w, int h, const RecordText& t) {
+  const int roomX = kFrameSize - w, roomY = kFrameSize - h;
+  if (t.drift) return {bounce(t.driftPx, roomX), bounce(t.driftPx * kDriftYRatio, roomY)};
+  return {constrain(roomX / 2 + t.offsetX, std::min(0, roomX), std::max(0, roomX)),
+          constrain(roomY / 2 - t.offsetY, std::min(0, roomY), std::max(0, roomY))};
+}
+
+// Widest line and total height of the stacked lines.
+struct BlockSize {
+  int width = 0, height = 0;
+};
+
+BlockSize blockSize(const RecordText& t) {
+  BlockSize size;
+  for (int i = 0; i < t.count; ++i) {
+    size.width = std::max(size.width, t.lines[i]->width());
+    size.height += t.lines[i]->height() + (i ? kLineGap : 0);
+  }
+  return size;
+}
+
+bool hasText(const RecordText& t) {
+  for (int i = 0; i < t.count; ++i) {
+    if (!t.lines[i]->empty()) return true;
+  }
+  return false;
 }
 
 // Straight text in columns [left, left + span) from row top: centred if it
@@ -318,66 +361,87 @@ float textCoverage(const TextLayer& text, float u, float v) {
          255.0f;
 }
 
-// Text bent around the disc, reading clockwise and centred at the top.
-void drawTextRing(const RecordOverlay& overlay, const TextLayer& text, float scrollPx, Frame& out) {
+// Lines stacked from row top, each centred in [left, left + span) or
+// scrolling there when too long.
+void drawLines(const RecordText& t, int left, int span, int top, uint8_t alpha, Frame& out) {
+  for (int i = 0; i < t.count; ++i) {
+    const Rgb color = t.dimAfterFirst && i > 0 ? kSubText : kText;
+    drawTextRow(*t.lines[i], left, span, top, t.scrollPx[i], color, alpha, out);
+    top += t.lines[i]->height() + kLineGap;
+  }
+}
+
+// Text bent around the disc, reading clockwise and turning clockwise with it.
+// Text too long for the ring also scrolls by scrollPx.
+void drawTextRing(const RecordOverlay& overlay, const TextLayer& text, float scrollPx,
+                  float angleDeg, uint8_t alpha, Frame& out) {
   const bool fits = text.width() <= overlay.ringLength;
-  const float shift = fits ? text.width() / 2.0f : text.rtl() ? -scrollPx : scrollPx;
+  const float turnPx = angleDeg / 360.0f * overlay.ringLength;
+  const float scroll = text.rtl() ? -scrollPx : scrollPx;
   for (const auto& p : overlay.ring) {
-    float u = p.u + shift;
-    if (!fits) u = wrap(u, text.period());
+    // Fitting text is centred at the top before turning; wrap so it can pass the bottom.
+    const float u = fits ? wrap(p.u + text.width() / 2.0f - turnPx, overlay.ringLength)
+                         : wrap(p.u + scroll - turnPx, text.period());
     const float coverage = textCoverage(text, u, p.v);
     if (coverage > 0) {
-      out.blend(p.index % kFrameSize, p.index / kFrameSize, kText, scaleAlpha(255, coverage));
+      out.blend(p.index % kFrameSize, p.index / kFrameSize, kText, scaleAlpha(alpha, coverage));
     }
   }
 }
 
-// Title over a dimmer artist line in a rounded box sized to the text,
-// centred on the frame. slidePx pushes it down while it animates in.
+// Lines in a rounded box sized to the text, centred unless moved.
+// slidePx pushes it down while it animates in.
 void drawPopup(const RecordText& t, uint8_t alpha, float opacity, Frame& out) {
-  const TextLayer& title = *t.line;
-  const bool twoLines = t.subLine && !t.subLine->empty();
-  const int textHeight = title.height() + (twoLines ? kPopupLineGap + t.subLine->height() : 0);
-  const int textWidth = std::max(title.width(), twoLines ? t.subLine->width() : 0);
-
-  const int width = std::min(textWidth + kPopupPadX * 2, kFrameSize - kPopupMargin * 2);
-  const int height = textHeight + kPopupPadY * 2;
-  const int left = (kFrameSize - width) / 2;
-  const int top = (kFrameSize - height) / 2 + (int)(t.slidePx + 0.5f);
-  shadeRoundedRect(left, top, width, height, kPopupRadius, scaleAlpha(kPopupAlpha, opacity), out);
-
-  const int textLeft = left + kPopupPadX, span = width - kPopupPadX * 2;
-  drawTextRow(title, textLeft, span, top + kPopupPadY, t.scrollPx, kText, alpha, out);
-  if (twoLines) {
-    drawTextRow(*t.subLine, textLeft, span, top + kPopupPadY + title.height() + kPopupLineGap,
-                t.subScrollPx, kSubText, alpha, out);
-  }
+  const BlockSize text = blockSize(t);
+  const int maxSpan = kFrameSize - (kPopupMargin + kPopupPadX) * 2;
+  const int span = std::min(text.width, maxSpan);
+  const int width = span + kPopupPadX * 2;
+  const int height = text.height + kPopupPadY * 2;
+  const Point at = placeBlock(width, height, t);
+  const int top = at.y + (int)(t.slidePx + 0.5f);
+  shadeRoundedRect(at.x, top, width, height, kPopupRadius, scaleAlpha(kPopupAlpha, opacity), out);
+  drawLines(t, at.x + kPopupPadX, span, top + kPopupPadY, alpha, out);
 }
 
 void drawText(const RecordOverlay& overlay, const RecordText& t, Frame& out) {
   const float opacity = t.opacity;
-  if (!t.line || t.line->empty() || opacity <= 0) return;
-  const TextLayer& text = *t.line;
-  const float scrollPx = t.scrollPx;
+  if (!hasText(t) || opacity <= 0) return;
   const uint8_t alpha = scaleAlpha(255, std::min(opacity, 1.0f));
+  const BlockSize text = blockSize(t);
+  const int span = std::min(text.width, kFrameSize);
   switch (overlay.style.text) {
-    case TextPlacement::kStripBelow:
-      drawTextRow(text, 0, kFrameSize, kFrameSize - text.height(), scrollPx, kText, alpha, out);
+    case TextPlacement::kStripBelow: {
+      const Point at = placeBlock(span, text.height, t);
+      drawLines(t, at.x, span, at.y, alpha, out);
       break;
-    case TextPlacement::kBandOverDisc:
-      for (int y = kBandTop - 1; y <= kBandTop + text.height(); ++y) {
+    }
+    case TextPlacement::kBandOverDisc: {
+      // The band spans the full width one row past the text above and below.
+      const Point at = placeBlock(span, text.height, t);
+      for (int y = at.y - 1; y <= at.y + text.height; ++y) {
         for (int x = 0; x < kFrameSize; ++x) out.blend(x, y, kBlack, scaleAlpha(kBandAlpha, opacity));
       }
-      drawTextRow(text, 0, kFrameSize, kBandTop, scrollPx, kText, alpha, out);
+      drawLines(t, at.x, span, at.y, alpha, out);
       break;
+    }
     case TextPlacement::kPopup:
       drawPopup(t, alpha, opacity, out);
       break;
     case TextPlacement::kAroundDisc:
-      drawTextRing(overlay, text, scrollPx, out);
+      drawTextRing(overlay, *t.lines[0], t.scrollPx[0], t.ringAngleDeg, alpha, out);
       break;
     case TextPlacement::kOff:
       break;
+  }
+}
+
+// Text height a layout shapes the disc around; others don't depend on it.
+int layoutTextHeight(TextPlacement placement, const RecordText& t) {
+  if (t.count == 0) return TextLayer::kDefaultHeight;
+  switch (placement) {
+    case TextPlacement::kStripBelow: return blockSize(t).height;
+    case TextPlacement::kAroundDisc: return t.lines[0]->height();
+    default: return TextLayer::kDefaultHeight;
   }
 }
 
@@ -403,8 +467,7 @@ void drawEmptyDisc(const DiscGeometry& g, Frame& out) {
 void renderRecord(const ArtImage* art, float angleDeg, const RecordStyle& style,
                   const RecordText& text, Frame& out) {
   // Only layouts that shrink the disc depend on the text height.
-  const RecordOverlay& overlay =
-      recordOverlay(style, text.line ? text.line->height() : TextLayer::kDefaultHeight);
+  const RecordOverlay& overlay = recordOverlay(style, layoutTextHeight(style.text, text));
   if (art && art->width >= 2 && art->height >= 2) {
     drawArt(*art, angleDeg, overlay, out);
   } else {
@@ -420,7 +483,7 @@ void renderTextOverlay(const RecordStyle& style, const RecordText& text, Frame& 
     overlayStyle.text = TextPlacement::kBandOverDisc;
   }
   const RecordOverlay& overlay =
-      recordOverlay(overlayStyle, text.line ? text.line->height() : TextLayer::kDefaultHeight);
+      recordOverlay(overlayStyle, layoutTextHeight(overlayStyle.text, text));
   drawText(overlay, text, out);
 }
 

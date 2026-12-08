@@ -45,13 +45,18 @@ WifiLink wifi;
 PreviewServer preview(playback, settings, idleImage, wifi);
 FramePresenter presenter(matrix, settings, preview);
 
-TextLayer trackText;   // the name; the title in pop-up mode
-TextLayer artistText;  // pop-up mode only
+constexpr int kMaxLines = RecordText::kMaxLines;
+// Joins message lines when they share one line around the disc.
+constexpr const char* kRingLineSeparator = "   ";
+
+TextLayer textLines[kMaxLines];  // box: title then artist; messages: one per line
+float lineScrollPx[kMaxLines] = {};
+int lineCount = 0;
 
 float angleDeg = 0.0f;
-float textScrollPx = 0.0f;
-float artistScrollPx = 0.0f;
-uint32_t textShownMs = 0;  // when the name last changed (pop-up timer)
+float textTurnDeg = 0.0f;  // around-disc text, clockwise
+float driftPx = 0.0f;      // distance drifting text has travelled
+uint32_t textShownMs = 0;  // when the text last changed (brief-show timer)
 TextPlacement lastPlacement = TextPlacement::kOff;
 uint32_t nextFrameUs = 0;
 uint32_t lastFrameUs = 0;
@@ -67,9 +72,12 @@ String trackLabel(const PlaybackSnapshot& snap, uint8_t content) {
   }
 }
 
-// Pop-up timeline: slide up and fade in, hold for MATRIX_TEXT_POPUP_S, fade out.
-// A custom message holds until it is cleared.
-void popupAnimation(uint32_t sinceMs, bool hold, RecordText& text) {
+// DisplayConfig::textShow values.
+enum TextShow : uint8_t { kShowAlways = 0, kShowBriefly = 1 };
+
+// Brief text timeline: fade in (the box also slides up), hold for
+// MATRIX_TEXT_POPUP_S, fade out. A custom message holds until it is cleared.
+void briefAnimation(uint32_t sinceMs, bool hold, RecordText& text) {
   constexpr uint32_t kHoldMs = MATRIX_TEXT_POPUP_S * 1000UL;
   if (sinceMs < MATRIX_TEXT_ENTER_MS) {
     const float t = sinceMs / (float)MATRIX_TEXT_ENTER_MS;
@@ -85,10 +93,71 @@ void popupAnimation(uint32_t sinceMs, bool hold, RecordText& text) {
   }
 }
 
-// Long names rest at their start for a moment, then scroll.
-void advanceScroll(float& scrollPx, const TextLayer& layer, float elapsedMs) {
-  if (layer.empty() || millis() - textShownMs < MATRIX_TEXT_SCROLL_DELAY_MS) return;
-  scrollPx = fmodf(scrollPx + MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f, layer.period());
+// Long lines rest at their start for a moment, then scroll.
+void advanceScroll(float elapsedMs) {
+  if (millis() - textShownMs < MATRIX_TEXT_SCROLL_DELAY_MS) return;
+  for (int i = 0; i < lineCount; ++i) {
+    if (textLines[i].empty()) continue;
+    lineScrollPx[i] = fmodf(lineScrollPx[i] + MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f,
+                            textLines[i].period());
+  }
+}
+
+// Splits text at line breaks into at most maxLines lines; returns the count.
+int splitLines(const String& text, String* out, int maxLines) {
+  int count = 0, start = 0;
+  while (count < maxLines) {
+    const int end = text.indexOf('\n', start);
+    String line = text.substring(start, end < 0 ? text.length() : end);
+    line.replace("\r", "");
+    out[count++] = line;
+    if (end < 0) break;
+    start = end + 1;
+  }
+  return count;
+}
+
+// Lays out the given lines; a change restarts scrolling and the brief-show timer.
+void setLines(const String* lines, int count, const DisplayConfig& display) {
+  bool changed = count != lineCount;
+  for (int i = 0; i < kMaxLines; ++i) {
+    changed |= textLines[i].setText(i < count ? lines[i] : String(), display.textFont, display.textPx);
+  }
+  lineCount = count;
+  if (changed) {
+    for (float& scroll : lineScrollPx) scroll = 0;
+    textShownMs = millis();
+  }
+}
+
+// What to show: a message (one line per line break, or joined around the
+// disc), else the song as title over artist in the box, or one line.
+int buildLines(const DisplayConfig& display, const PlaybackSnapshot& snap, TextPlacement placement,
+               String* out) {
+  if (display.message[0] != '\0') {
+    const int count = splitLines(String(display.message), out, kMaxLines);
+    if (placement != TextPlacement::kAroundDisc) return count;
+    for (int i = 1; i < count; ++i) out[0] += kRingLineSeparator + out[i];
+    return 1;
+  }
+  if (placement == TextPlacement::kPopup) {
+    out[0] = snap.title;
+    out[1] = snap.artist;
+    return snap.artist.isEmpty() ? 1 : 2;
+  }
+  out[0] = trackLabel(snap, display.textContent);
+  return 1;
+}
+
+RecordText recordText(const DisplayConfig& display) {
+  RecordText text;
+  for (int i = 0; i < lineCount; ++i) text.add(textLines[i], lineScrollPx[i]);
+  text.ringAngleDeg = textTurnDeg;
+  text.offsetX = display.textX;
+  text.offsetY = display.textY;
+  text.drift = display.textDrift;
+  text.driftPx = driftPx;
+  return text;
 }
 
 // Full-screen idle choices (the empty record is drawn by renderRecord).
@@ -110,16 +179,15 @@ void renderIdleBackground(const DisplayConfig& display) {
 // panel can connect.
 void renderWifiSetup(const DisplayConfig& display) {
   frame.fill({0, 0, 0});
-  trackText.setText("Wi-Fi: " + wifi.setupSsid(), display.textFont, display.textPx);
-  artistText.setText("Password " + wifi.setupPassword(), display.textFont, display.textPx);
+  const String lines[] = {"Wi-Fi: " + wifi.setupSsid(), "Password " + wifi.setupPassword()};
+  setLines(lines, 2, display);
   RecordStyle style;
   style.text = TextPlacement::kPopup;
-  RecordText text;
-  text.line = &trackText;
-  text.subLine = &artistText;
-  text.scrollPx = textScrollPx;
-  text.subScrollPx = artistScrollPx;
-  renderTextOverlay(style, text, frame);
+  // Always centred and still, so it is easy to read.
+  DisplayConfig fixed = display;
+  fixed.textX = fixed.textY = 0;
+  fixed.textDrift = false;
+  renderTextOverlay(style, recordText(fixed), frame);
 }
 
 void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
@@ -128,8 +196,7 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
     return;
   }
   if (wifi.setupMode()) {
-    textScrollPx += MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f;
-    artistScrollPx = textScrollPx;
+    advanceScroll(elapsedMs);
     renderWifiSetup(settings.display());
     lastPlacement = TextPlacement::kOff;  // re-show the song name afterwards
     return;
@@ -144,42 +211,41 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   const bool hasMessage = display.message[0] != '\0';
   // A message needs somewhere to show; the band is the plainest fallback.
   if (hasMessage && style.text == TextPlacement::kOff) style.text = TextPlacement::kBandOverDisc;
+  // Idle screens without a record have nothing to put the strip or ring around.
+  const bool onRecord = snap.art || display.idleMode == kIdleEmptyRecord;
+  if (!onRecord && (style.text == TextPlacement::kStripBelow ||
+                    style.text == TextPlacement::kAroundDisc)) {
+    style.text = TextPlacement::kBandOverDisc;
+  }
 
   // Negative angle = clockwise spin; holds its position while paused.
+  const float degreesPerMs = 360.0f * settings.rpm() / 60000.0f;
   if (snap.art && snap.isPlaying) {
-    const float degreesPerMs = 360.0f * settings.rpm() / 60000.0f;
     angleDeg = fmodf(angleDeg - degreesPerMs * elapsedMs, 360.0f);
     if (angleDeg < 0) angleDeg += 360.0f;
   }
+  // Text around the disc turns at the record's speed, also over an idle
+  // record, so long messages come round; at 0 RPM it scrolls instead.
+  const bool turning = style.text == TextPlacement::kAroundDisc && degreesPerMs > 0;
+  if (turning) textTurnDeg = fmodf(textTurnDeg + degreesPerMs * elapsedMs, 360.0f);
+  if (display.textDrift) driftPx += MATRIX_TEXT_DRIFT_PX_S * elapsedMs / 1000.0f;
+
   if (style.text != TextPlacement::kOff) {
-    const bool popup = style.text == TextPlacement::kPopup;
-    // A message replaces the name. Otherwise the pop-up shows title over artist
-    // and other layouts one line per the content setting.
-    const String line = hasMessage ? String(display.message)
-                        : popup    ? snap.title
-                                   : trackLabel(snap, display.textContent);
-    const String subLine = popup && !hasMessage ? snap.artist : String();
-    bool changed = trackText.setText(line, display.textFont, display.textPx);
-    changed |= artistText.setText(subLine, display.textFont, display.textPx);
-    // A new name (or newly chosen layout) starts at the beginning and restarts the pop-up.
-    if (changed || style.text != lastPlacement) {
-      textScrollPx = artistScrollPx = 0;
+    String lines[kMaxLines];
+    setLines(lines, buildLines(display, snap, style.text, lines), display);
+    // A newly chosen layout also starts the text from the beginning.
+    if (style.text != lastPlacement) {
+      for (float& scroll : lineScrollPx) scroll = 0;
       textShownMs = millis();
     }
-    advanceScroll(textScrollPx, trackText, elapsedMs);
-    advanceScroll(artistScrollPx, artistText, elapsedMs);
+    if (!turning) advanceScroll(elapsedMs);
   }
   lastPlacement = style.text;
 
-  RecordText text;
-  text.line = &trackText;
-  text.scrollPx = textScrollPx;
-  if (style.text == TextPlacement::kPopup) {
-    text.subLine = &artistText;
-    text.subScrollPx = artistScrollPx;
-    popupAnimation(millis() - textShownMs, hasMessage, text);
-  }
-  if (snap.art || display.idleMode == kIdleEmptyRecord) {
+  RecordText text = recordText(display);
+  text.dimAfterFirst = style.text == TextPlacement::kPopup && !hasMessage;
+  if (display.textShow == kShowBriefly) briefAnimation(millis() - textShownMs, hasMessage, text);
+  if (onRecord) {
     renderRecord(snap.art.get(), angleDeg, style, text, frame);
   } else {
     renderIdleBackground(display);

@@ -36,10 +36,17 @@ struct PanelConfig {
 // How the record is drawn; every field applies live.
 struct DisplayConfig {
   bool showRim = true;      // dark outer lip of the record
-  uint8_t textMode = 0;     // 0 off, 1 strip below, 2 around disc, 3 band, 4 pop-up
+  uint8_t textMode = 0;     // 0 off, 1 strip below, 2 around disc, 3 band, 4 box
+  uint8_t textShow = 0;     // 0 all the time, 1 briefly after a song change (fades out)
   uint8_t textContent = 0;  // 0 "Song - Artist", 1 song, 2 artist
   uint8_t textFont = 0;     // index into TextLayer's font list
   uint8_t textPx = 5;       // capital letter height, pixels
+  // Straight layouts: offset from the frame centre, pixels (+x right, +y up);
+  // drift overrides it.
+  static constexpr int kMaxTextOffset = 32;
+  int8_t textX = 0;
+  int8_t textY = 0;
+  bool textDrift = false;
   // Nothing playing: 0 empty record, 1 70s scenes, 2 blank, 3 fish tank,
   // 4 orange glow, 5 uploaded image, 6 Hanukkiah.
   uint8_t idleMode = 0;

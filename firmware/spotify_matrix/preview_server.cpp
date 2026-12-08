@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "log.h"
+#include "record_renderer.h"
 #include "text_layer.h"
 
 namespace {
@@ -41,7 +42,7 @@ select,input[type=number],input[type=text],input[type=password],textarea{backgro
 </style></head><body>
 <canvas id="c"></canvas><div id="track"></div><div id="perf"></div>
 <nav class="tabs">
-  <button data-tab="playing" class="on">Playing</button><button data-tab="idle">Idle</button>
+  <button data-tab="playing" class="on">Playing</button><button data-tab="text">Text</button><button data-tab="idle">Idle</button>
   <button data-tab="message">Message</button><button data-tab="wifi">Wi-Fi</button><button data-tab="panel">Panel</button>
 </nav>
 
@@ -51,13 +52,25 @@ select,input[type=number],input[type=text],input[type=password],textarea{backgro
   <div class="presets" id="presets"></div>
   <div class="grid">
     <label for="showRim">Outer lip</label><input id="showRim" type="checkbox">
-    <label for="textMode">Song name</label><select id="textMode">
-      <option value="0">Off</option><option value="1">Strip below</option><option value="2">Around the disc</option><option value="3">Band over the disc</option><option value="4">Pop-up on song change</option></select>
-    <label for="textContent">Text</label><select id="textContent">
+  </div>
+</section>
+
+<section class="tab" id="tab-text">
+  <div class="grid">
+    <label for="textMode">Layout</label><select id="textMode">
+      <option value="0">Off</option><option value="1">Under the disc</option><option value="2">Around the disc</option><option value="3">Band across the disc</option><option value="4">Box in the middle</option></select>
+    <label for="textShow">Show song</label><select id="textShow">
+      <option value="0">All the time</option><option value="1">A few seconds after each change</option></select>
+    <label for="textContent">Song text</label><select id="textContent">
       <option value="0">Song - Artist</option><option value="1">Song</option><option value="2">Artist</option></select>
     <label for="textFont">Font</label><select id="textFont"></select>
     <label for="textPx">Size <b id="textPxValue"></b> px</label><input id="textPx" type="range" min="3" max="16" step="1">
+    <label for="textX">Left / right <b id="textXValue"></b></label><input id="textX" type="range" step="1">
+    <label for="textY">Down / up <b id="textYValue"></b></label><input id="textY" type="range" step="1">
+    <label for="textDrift">Drift around</label><input id="textDrift" type="checkbox">
   </div>
+  <div class="presets"><button id="centreText">Centre</button></div>
+  <div class="hint">Everything here applies to the song and to messages; messages always stay up until cleared. 0, 0 is the middle of the matrix. Text around the disc turns with the record instead of moving.</div>
 </section>
 
 <section class="tab" id="tab-idle">
@@ -83,7 +96,7 @@ select,input[type=number],input[type=text],input[type=password],textarea{backgro
 <section class="tab" id="tab-message">
   <textarea id="message" maxlength="120" rows="3" placeholder="Your own message, shown instead of the song name"></textarea>
   <div class="presets"><button id="showMessage">Show message</button><button id="clearMessage">Clear</button></div>
-  <div class="hint">Uses the Song name layout and font from the Playing tab (a band if the layout is Off or on idle screens). Stays up until cleared.</div>
+  <div class="hint">Uses the layout, font and position from the Text tab (a band if the layout is Off or on idle screens). Each line break starts a new line, up to <b id="maxLines"></b> lines; around the disc they join into one. Stays up until cleared.</div>
 </section>
 
 <section class="tab" id="tab-wifi">
@@ -207,13 +220,17 @@ document.getElementById('restartBoard').onclick=async()=>{
 for(const f of panelFields){const el=document.getElementById(f);el.addEventListener('change',savePanel);}
 document.getElementById('brightness').addEventListener('input',e=>document.getElementById('brightValue').textContent=e.target.value);
 loadPanel();
-const displayFields=['showRim','idleMode','hanukkahNight','textMode','textContent','textFont','textPx'];
+const displayFields=['showRim','idleMode','hanukkahNight','textMode','textShow','textContent','textFont','textPx','textX','textY','textDrift'];
+const signed=v=>v>0?`+${v}`:`${v}`;
 let displayState={};
 function showDisplay(d){
   displayState=d;updateImageBox(d);
   const fonts=document.getElementById('textFont');
   if(!fonts.options.length)d.fonts.forEach((n,i)=>fonts.add(new Option(n,i)));
   document.getElementById('textPxValue').textContent=d.textPx;
+  for(const f of ['textX','textY']){const el=document.getElementById(f);el.min=-d.maxTextOffset;el.max=d.maxTextOffset;
+    document.getElementById(f+'Value').textContent=signed(d[f]);}
+  document.getElementById('maxLines').textContent=d.maxLines;
   const msg=document.getElementById('message');if(document.activeElement!==msg)msg.value=d.message;
   for(const f of displayFields){const el=document.getElementById(f);
     if(el.type==='checkbox')el.checked=!!d[f];else el.value=String(+d[f]);}
@@ -225,6 +242,8 @@ async function saveDisplay(){
 }
 for(const f of displayFields)document.getElementById(f).addEventListener('change',saveDisplay);
 document.getElementById('textPx').addEventListener('input',e=>document.getElementById('textPxValue').textContent=e.target.value);
+for(const f of ['textX','textY'])document.getElementById(f).addEventListener('input',e=>document.getElementById(f+'Value').textContent=signed(+e.target.value));
+document.getElementById('centreText').onclick=()=>{document.getElementById('textX').value=0;document.getElementById('textY').value=0;saveDisplay();};
 async function sendMessage(text){
   showDisplay(await (await fetch('/display',{method:'POST',body:new URLSearchParams({message:text})})).json());
 }
@@ -311,7 +330,7 @@ frame();status();settings();
 </script></body></html>)HTML";
 
 void writePanel(JsonObject out, const PanelConfig& p) {
-  out["colorOrder"] = p.colorOrder;
+  out["colorOrder"] = String(p.colorOrder);  // copied: p may be a temporary
   out["brightness"] = p.brightness;
   out["testPattern"] = p.testPattern;
   out["clockPhase"] = p.clockPhase;
@@ -332,12 +351,18 @@ const char* kOriginHeaders[] = {"Origin", "Host"};
 void writeDisplay(JsonObject out, const DisplayConfig& d) {
   out["showRim"] = d.showRim;
   out["textMode"] = d.textMode;
+  out["textShow"] = d.textShow;
   out["textContent"] = d.textContent;
   out["textFont"] = d.textFont;
   out["textPx"] = d.textPx;
+  out["textX"] = d.textX;
+  out["textY"] = d.textY;
+  out["textDrift"] = d.textDrift;
+  out["maxTextOffset"] = DisplayConfig::kMaxTextOffset;
+  out["maxLines"] = RecordText::kMaxLines;
   out["idleMode"] = d.idleMode;
   out["hanukkahNight"] = d.hanukkahNight;
-  out["message"] = d.message;
+  out["message"] = String(d.message);  // copied: d may be a temporary
   out["imagePx"] = kFrameSize;
   JsonArray fonts = out["fonts"].to<JsonArray>();
   for (int i = 0; i < TextLayer::fontCount(); ++i) fonts.add(TextLayer::fontName(i));
@@ -496,6 +521,8 @@ void PreviewServer::sendStatus() {
   const SpotifyHealth health = state_.health();
   doc["spotify"] = spotifyLinkName(health.link);
   if (!health.detail.isEmpty()) doc["spotify_error"] = health.detail;
+  doc["spotify_calls"] = health.apiCalls;
+  doc["spotify_token_calls"] = health.tokenCalls;
   if (health.link == SpotifyLink::kRateLimited) {
     const int32_t leftMs = (int32_t)(health.retryAtMs - millis());
     doc["spotify_retry_s"] = leftMs > 0 ? leftMs / 1000 : 0;
@@ -596,9 +623,17 @@ void PreviewServer::updateDisplay() {
   DisplayConfig d = settings_.display();
   if (server_.hasArg("showRim")) d.showRim = server_.arg("showRim").toInt();
   if (server_.hasArg("textMode")) d.textMode = server_.arg("textMode").toInt();
+  if (server_.hasArg("textShow")) d.textShow = server_.arg("textShow").toInt();
   if (server_.hasArg("textContent")) d.textContent = server_.arg("textContent").toInt();
   if (server_.hasArg("textFont")) d.textFont = server_.arg("textFont").toInt();
   if (server_.hasArg("textPx")) d.textPx = server_.arg("textPx").toInt();
+  // Clamp before narrowing to int8_t; sanitize() then applies the real range.
+  auto offset = [this](const char* name) {
+    return (int8_t)constrain(server_.arg(name).toInt(), -128, 127);
+  };
+  if (server_.hasArg("textX")) d.textX = offset("textX");
+  if (server_.hasArg("textY")) d.textY = offset("textY");
+  if (server_.hasArg("textDrift")) d.textDrift = server_.arg("textDrift").toInt();
   if (server_.hasArg("idleMode")) d.idleMode = server_.arg("idleMode").toInt();
   if (server_.hasArg("hanukkahNight")) d.hanukkahNight = server_.arg("hanukkahNight").toInt();
   if (server_.hasArg("message")) server_.arg("message").toCharArray(d.message, sizeof(d.message));

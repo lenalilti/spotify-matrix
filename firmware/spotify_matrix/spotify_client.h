@@ -27,6 +27,9 @@ class SpotifyClient {
   uint32_t retryAfterMs() const { return retryAfterMs_; }
   // Why the last poll returned kError; empty otherwise.
   const String& lastError() const { return lastError_; }
+  // Requests sent since boot, to check the poll rate.
+  uint32_t apiCalls() const { return apiCalls_; }
+  uint32_t tokenCalls() const { return tokenCalls_; }
 
   // Frees the kept-alive API TLS session. TLS buffers live in internal RAM,
   // which only fits one session at a time, so call this before other HTTPS.
@@ -47,6 +50,8 @@ class SpotifyClient {
   uint32_t accessExpiresAtMs_ = 0;
   uint32_t retryAfterMs_ = 0;
   String lastError_;
+  uint32_t apiCalls_ = 0;
+  uint32_t tokenCalls_ = 0;
 
   NetworkClientSecure apiTls_;  // kept alive between polls
   HTTPClient apiHttp_;

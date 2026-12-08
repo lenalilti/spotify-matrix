@@ -27,6 +27,13 @@ uint32_t idleWaitMs(const PollIntervals& intervals, uint32_t lastPlayingMs) {
   return asleep ? intervals.sleepMs : intervals.idleMs;
 }
 
+// Publishes link health along with the client's request counts.
+void publishHealth(const PollerContext& ctx, SpotifyHealth health) {
+  health.apiCalls = ctx.client->apiCalls();
+  health.tokenCalls = ctx.client->tokenCalls();
+  ctx.state->setHealth(std::move(health));
+}
+
 void logStatusChange(const String& status) {
   static String last;
   if (status != last) {
@@ -41,7 +48,8 @@ void pollerTask(void* arg) {
 
   String currentKey, currentUrl;
   ArtImagePtr currentArt;
-  int consecutiveFailures = 0;
+  int consecutiveFailures = 0;  // reset by a Wi-Fi reconnect
+  int errorStreak = 0;          // failed polls in a row, for back-off
   uint32_t lastPlayingMs = millis();  // boot counts as recent activity
 
   for (;;) {
@@ -49,11 +57,12 @@ void pollerTask(void* arg) {
 
     if (WiFi.status() != WL_CONNECTED) {
       logStatusChange("waiting for Wi-Fi");
-      ctx.state->setHealth({SpotifyLink::kNoWifi});
+      publishHealth(ctx, {SpotifyLink::kNoWifi});
     } else {
       NowPlaying now;
       const PollResult result = ctx.client->pollNowPlaying(now);
       consecutiveFailures = result == PollResult::kError ? consecutiveFailures + 1 : 0;
+      errorStreak = result == PollResult::kError ? errorStreak + 1 : 0;
       switch (result) {
         case PollResult::kPlaying: {
           if (now.key != currentKey || now.imageUrl != currentUrl) {
@@ -66,7 +75,7 @@ void pollerTask(void* arg) {
             }
           }
           ctx.state->set({currentArt, now.isPlaying, now.title, now.artist});
-          ctx.state->setHealth({SpotifyLink::kOk});
+          publishHealth(ctx, {SpotifyLink::kOk});
           if (now.isPlaying) {
             lastPlayingMs = millis();
           } else {
@@ -80,17 +89,21 @@ void pollerTask(void* arg) {
           currentKey = currentUrl = "";
           currentArt = nullptr;
           ctx.state->set({});
-          ctx.state->setHealth({SpotifyLink::kOk});
+          publishHealth(ctx, {SpotifyLink::kOk});
           waitMs = idleWaitMs(ctx.intervals, lastPlayingMs);
           logStatusChange("no currently playing item");
           break;
         case PollResult::kRateLimited:
           waitMs = max(waitMs, ctx.client->retryAfterMs());
-          ctx.state->setHealth({SpotifyLink::kRateLimited, "", millis() + waitMs});
+          publishHealth(ctx, {SpotifyLink::kRateLimited, "", millis() + waitMs});
           logStatusChange("rate limited, backing off");
           break;
         case PollResult::kError:
-          ctx.state->setHealth({SpotifyLink::kError, ctx.client->lastError()});
+          // Double the wait per failure up to the sleep interval, so a lasting
+          // fault (e.g. a revoked token) doesn't hammer Spotify.
+          waitMs = min<uint32_t>(ctx.intervals.playingMs << min(errorStreak - 1, 8),
+                                 max(ctx.intervals.playingMs, ctx.intervals.sleepMs));
+          publishHealth(ctx, {SpotifyLink::kError, ctx.client->lastError()});
           logStatusChange("poll failed (see log above)");
           if (consecutiveFailures >= kFailuresBeforeReconnect) {
             // Link can look connected while traffic stalls; a reconnect clears it.

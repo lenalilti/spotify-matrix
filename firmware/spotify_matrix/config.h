@@ -61,10 +61,15 @@
 #ifndef MATRIX_SHOW_RIM
 #define MATRIX_SHOW_RIM 1
 #endif
-// Track name: 0 = off, 1 = strip below, 2 = curved around disc, 3 = band over disc,
-// 4 = pop-up on song change.
+// Text layout: 0 = off, 1 = strip below, 2 = curved around disc, 3 = band over disc,
+// 4 = box in the middle.
 #ifndef MATRIX_TEXT_MODE
 #define MATRIX_TEXT_MODE 0
+#endif
+// When the song text shows: 0 = all the time, 1 = briefly after a song change.
+// Messages always stay up.
+#ifndef MATRIX_TEXT_SHOW
+#define MATRIX_TEXT_SHOW 0
 #endif
 // Name text: 0 = "Song - Artist", 1 = song only, 2 = artist only.
 #ifndef MATRIX_TEXT_CONTENT
@@ -79,14 +84,14 @@
 #ifndef MATRIX_TEXT_PX
 #define MATRIX_TEXT_PX 5
 #endif
-// Pop-up mode: seconds the name stays up after a song change, then fade time.
+// Brief text: seconds it stays up after a song change, then fade time.
 #ifndef MATRIX_TEXT_POPUP_S
 #define MATRIX_TEXT_POPUP_S 5
 #endif
 #ifndef MATRIX_TEXT_FADE_MS
 #define MATRIX_TEXT_FADE_MS 800
 #endif
-// Pop-up entrance: fade in while sliding up this many pixels.
+// Brief text entrance: fade in (the box also slides up this many pixels).
 #ifndef MATRIX_TEXT_ENTER_MS
 #define MATRIX_TEXT_ENTER_MS 300
 #endif
@@ -99,6 +104,24 @@
 #endif
 #ifndef MATRIX_TEXT_SCROLL_PX_S
 #define MATRIX_TEXT_SCROLL_PX_S 16
+#endif
+// Text position, pixels from the frame centre, +x right, +y up (page sliders override).
+#ifndef MATRIX_TEXT_X
+#define MATRIX_TEXT_X 0
+#endif
+#ifndef MATRIX_TEXT_Y
+#define MATRIX_TEXT_Y 0
+#endif
+// 1 = text drifts around the screen, bouncing off the edges (page overrides).
+#ifndef MATRIX_TEXT_DRIFT
+#define MATRIX_TEXT_DRIFT 0
+#endif
+#ifndef MATRIX_TEXT_DRIFT_PX_S
+#define MATRIX_TEXT_DRIFT_PX_S 6
+#endif
+// Most lines a message shows; each line break starts a new one.
+#ifndef MATRIX_TEXT_MAX_LINES
+#define MATRIX_TEXT_MAX_LINES 4
 #endif
 // Idle screen (nothing playing): 0 = empty record, 1 = 70s scenes, 2 = blank,
 // 3 = fish tank, 4 = orange glow, 5 = uploaded image, 6 = Hanukkiah.

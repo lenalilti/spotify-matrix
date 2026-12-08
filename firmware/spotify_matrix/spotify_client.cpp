@@ -115,6 +115,7 @@ bool SpotifyClient::refreshAccessToken() {
   const String credentials = String(clientId_) + ":" + clientSecret_;
   http.addHeader("Authorization", "Basic " + base64::encode(credentials));
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  ++tokenCalls_;
   const int status =
       http.POST("grant_type=refresh_token&refresh_token=" + urlEncode(refreshToken_));
   const String body = http.getString();
@@ -163,6 +164,7 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
   apiHttp_.collectHeaders(kCollectedHeaders, 1);
   apiHttp_.addHeader("Authorization", "Bearer " + accessToken_);
 
+  ++apiCalls_;
   const int status = apiHttp_.GET();
   if (status == HTTP_CODE_NO_CONTENT) {
     apiHttp_.end();

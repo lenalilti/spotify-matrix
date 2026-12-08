@@ -25,24 +25,34 @@ constexpr const char* kKeyOffsetY = "p_offy";
 constexpr int kMaxOffset = 8;
 constexpr const char* kKeyShowRim = "d_rim";
 constexpr const char* kKeyTextMode = "d_text";
+constexpr const char* kKeyTextShow = "d_show";
 constexpr const char* kKeyTextContent = "d_content";
 constexpr const char* kKeyTextFont = "d_font";
 constexpr const char* kKeyTextPx = "d_px";
+constexpr const char* kKeyTextX = "d_tx";
+constexpr const char* kKeyTextY = "d_ty";
+constexpr const char* kKeyTextDrift = "d_drift";
 constexpr const char* kKeyIdleMode = "d_idle";
 constexpr const char* kKeyMessage = "d_msg";
 constexpr const char* kKeyHanukkahNight = "d_night";
 constexpr const char* kKeyColorDepth = "p_depth";
 constexpr uint8_t kTextModeCount = 5;
+constexpr uint8_t kTextShowCount = 2;
+constexpr uint8_t kTextModeBox = 4;
+constexpr uint8_t kTextShowBriefly = 1;
 constexpr uint8_t kTextContentCount = 3;
 constexpr uint8_t kIdleModeCount = 7;
 
 DisplayConfig sanitize(DisplayConfig c) {
   if (c.textMode >= kTextModeCount) c.textMode = 0;
   if (c.textContent >= kTextContentCount) c.textContent = 0;
+  if (c.textShow >= kTextShowCount) c.textShow = 0;
   if (c.idleMode >= kIdleModeCount) c.idleMode = 0;
   c.hanukkahNight = constrain(c.hanukkahNight, 1, 8);
   if (c.textFont >= TextLayer::fontCount()) c.textFont = 0;
   c.textPx = constrain(c.textPx, TextLayer::kMinCapPx, TextLayer::kMaxCapPx);
+  c.textX = constrain(c.textX, -DisplayConfig::kMaxTextOffset, DisplayConfig::kMaxTextOffset);
+  c.textY = constrain(c.textY, -DisplayConfig::kMaxTextOffset, DisplayConfig::kMaxTextOffset);
   return c;
 }
 
@@ -119,8 +129,14 @@ void RuntimeSettings::begin() {
   d.showRim = prefs.getBool(kKeyShowRim, MATRIX_SHOW_RIM);
   d.textMode = prefs.getUChar(kKeyTextMode, MATRIX_TEXT_MODE);
   d.textContent = prefs.getUChar(kKeyTextContent, MATRIX_TEXT_CONTENT);
+  // The box used to always fade out; keep that for boards saved before this setting.
+  const uint8_t showDefault = d.textMode == kTextModeBox ? kTextShowBriefly : MATRIX_TEXT_SHOW;
+  d.textShow = prefs.getUChar(kKeyTextShow, showDefault);
   d.textFont = prefs.getUChar(kKeyTextFont, MATRIX_TEXT_FONT);
   d.textPx = prefs.getUChar(kKeyTextPx, MATRIX_TEXT_PX);
+  d.textX = prefs.getChar(kKeyTextX, MATRIX_TEXT_X);
+  d.textY = prefs.getChar(kKeyTextY, MATRIX_TEXT_Y);
+  d.textDrift = prefs.getBool(kKeyTextDrift, MATRIX_TEXT_DRIFT);
   d.idleMode = prefs.getUChar(kKeyIdleMode, MATRIX_IDLE_MODE);
   d.hanukkahNight = prefs.getUChar(kKeyHanukkahNight, MATRIX_HANUKKAH_NIGHT);
   prefs.getString(kKeyMessage, "").toCharArray(d.message, sizeof(d.message));
@@ -202,13 +218,18 @@ DisplayConfig RuntimeSettings::setDisplay(DisplayConfig config) {
   prefs.putBool(kKeyShowRim, config.showRim);
   prefs.putUChar(kKeyTextMode, config.textMode);
   prefs.putUChar(kKeyTextContent, config.textContent);
+  prefs.putUChar(kKeyTextShow, config.textShow);
   prefs.putUChar(kKeyTextFont, config.textFont);
   prefs.putUChar(kKeyTextPx, config.textPx);
+  prefs.putChar(kKeyTextX, config.textX);
+  prefs.putChar(kKeyTextY, config.textY);
+  prefs.putBool(kKeyTextDrift, config.textDrift);
   prefs.putUChar(kKeyIdleMode, config.idleMode);
   prefs.putUChar(kKeyHanukkahNight, config.hanukkahNight);
   prefs.putString(kKeyMessage, config.message);
   prefs.end();
-  LOG("settings: display rim %d, text mode %u, content %u, font %u, %u px", config.showRim,
-      config.textMode, config.textContent, config.textFont, config.textPx);
+  LOG("settings: display rim %d, text mode %u, show %u, content %u, font %u, %u px, at %d,%d, drift %d",
+      config.showRim, config.textMode, config.textShow, config.textContent, config.textFont, config.textPx,
+      config.textX, config.textY, config.textDrift);
   return config;
 }

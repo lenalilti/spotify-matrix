@@ -20,6 +20,8 @@ struct SpotifyHealth {
   SpotifyLink link = SpotifyLink::kStarting;
   String detail;             // last error message, if any
   uint32_t retryAtMs = 0;    // millis() when a rate limit ends
+  uint32_t apiCalls = 0;     // currently-playing requests since boot
+  uint32_t tokenCalls = 0;   // token refreshes since boot
 };
 
 inline const char* spotifyLinkName(SpotifyLink link) {
