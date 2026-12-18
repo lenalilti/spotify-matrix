@@ -173,7 +173,7 @@ async function status(){
   try{
     const s=await (await fetch('/status')).json();
     document.getElementById('perf').textContent=`panel ${s.fps.toFixed(0)} fps · draw ${s.render_ms.toFixed(1)} ms · output ${s.show_ms.toFixed(1)} ms`;
-    t.textContent=s.title?`${s.playing?'▶':'⏸'} ${s.artist} — ${s.title}`:spotifyText(s);
+    t.textContent=s.title?`${s.playing?'▶':'⏸'} ${s.artist} — ${s.title}${s.listener?` · ${s.listener}`:''}`:spotifyText(s);
   }catch(e){t.textContent='offline';}
   setTimeout(status,2000);
 }
@@ -517,6 +517,7 @@ void PreviewServer::sendStatus() {
   doc["playing"] = snap.isPlaying;
   doc["title"] = snap.title;
   doc["artist"] = snap.artist;
+  if (!snap.listener.isEmpty()) doc["listener"] = snap.listener;
   doc["has_art"] = (bool)snap.art;
   const SpotifyHealth health = state_.health();
   doc["spotify"] = spotifyLinkName(health.link);

@@ -91,6 +91,19 @@ ssh -L 8888:127.0.0.1:8888 pi@raspberrypi.local
 
 Then run the script on the Pi and open the printed authorization URL in your local browser.
 
+### Second account (ESP32)
+
+The board can follow a second Spotify account. It shows the second account only while the first isn't playing; when both play, the first wins. While the first plays, the second isn't polled at all, so the request rate stays the same.
+
+1. In the developer dashboard, add the person under **User Management** (apps in development mode only work for listed users).
+2. Get their refresh token into its own cache file, signing in as them in a private browser window:
+
+   ```bash
+   python spotify_matrix.py --auth-only --no-browser --token-cache .cache/spotify_token_2.json
+   ```
+
+3. Optionally name the accounts in `.env` (`SPOTIFY_ACCOUNT_NAME`, `SPOTIFY_ACCOUNT_NAME_2`); the preview page shows who is playing. Then re-flash. `tools/firmware.py` reads `.cache/spotify_token_2.json`, or `SPOTIFY_REFRESH_TOKEN_2` from `.env`.
+
 ## Run
 
 This is the working command to run the script on your raspberry pi:

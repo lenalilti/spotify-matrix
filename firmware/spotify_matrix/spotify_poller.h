@@ -1,10 +1,13 @@
 #pragma once
 
+#include <vector>
+
 #include "playback_state.h"
 #include "spotify_client.h"
 
 // How often to ask Spotify what is playing. Spotify cannot push changes, so
 // the board polls fast while music plays and slows down once it stops.
+// Each account follows these on its own schedule.
 struct PollIntervals {
   uint32_t playingMs;     // music playing
   uint32_t idleMs;        // paused or stopped, for the first sleepAfterMs
@@ -14,4 +17,8 @@ struct PollIntervals {
 
 // Starts a background task that polls Spotify, downloads new album art when
 // the track changes, and publishes the result and link health to state.
-void startSpotifyPoller(SpotifyClient& client, PlaybackState& state, const PollIntervals& intervals);
+// Accounts are in priority order: while one is playing, the ones after it are
+// not polled and the first account playing is shown. With nothing playing,
+// the first paused item is shown.
+void startSpotifyPoller(std::vector<SpotifyClient*> accounts, PlaybackState& state,
+                        const PollIntervals& intervals);

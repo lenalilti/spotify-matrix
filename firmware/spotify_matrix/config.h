@@ -25,6 +25,17 @@
 #ifndef SPOTIFY_REFRESH_TOKEN
 #define SPOTIFY_REFRESH_TOKEN ""
 #endif
+// Optional second account, shown only while the first one isn't playing.
+#ifndef SPOTIFY_REFRESH_TOKEN_2
+#define SPOTIFY_REFRESH_TOKEN_2 ""
+#endif
+// Account names for the log and preview page.
+#ifndef SPOTIFY_ACCOUNT_NAME
+#define SPOTIFY_ACCOUNT_NAME "main"
+#endif
+#ifndef SPOTIFY_ACCOUNT_NAME_2
+#define SPOTIFY_ACCOUNT_NAME_2 "second"
+#endif
 
 // --- Network -----------------------------------------------------------------
 #ifndef MATRIX_HOSTNAME

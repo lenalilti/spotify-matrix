@@ -38,8 +38,11 @@ Frame frame;
 MatrixOutput matrix;
 PlaybackState playback;
 RuntimeSettings settings;
-SpotifyClient spotify(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN,
-                      MATRIX_ART_MIN_SOURCE_PX);
+// Both accounts sign in through the same Spotify app; the first has priority.
+SpotifyClient spotify(SPOTIFY_ACCOUNT_NAME, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
+                      SPOTIFY_REFRESH_TOKEN, MATRIX_ART_MIN_SOURCE_PX, "spotify");
+SpotifyClient spotify2(SPOTIFY_ACCOUNT_NAME_2, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
+                       SPOTIFY_REFRESH_TOKEN_2, MATRIX_ART_MIN_SOURCE_PX, "spotify2");
 IdleImage idleImage;
 WifiLink wifi;
 PreviewServer preview(playback, settings, idleImage, wifi);
@@ -276,9 +279,13 @@ void setup() {
   // From here on only the presenter task touches the panel.
   presenter.begin();
 
-  spotify.begin();
-  if (spotify.configured()) {
-    startSpotifyPoller(spotify, playback,
+  std::vector<SpotifyClient*> accounts;
+  for (SpotifyClient* client : {&spotify, &spotify2}) {
+    client->begin();
+    if (client->configured()) accounts.push_back(client);
+  }
+  if (!accounts.empty()) {
+    startSpotifyPoller(accounts, playback,
                        {MATRIX_POLL_SECONDS * 1000UL, MATRIX_IDLE_POLL_SECONDS * 1000UL,
                         MATRIX_SLEEP_POLL_SECONDS * 1000UL, MATRIX_SLEEP_AFTER_SECONDS * 1000UL});
   } else {

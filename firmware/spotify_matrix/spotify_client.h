@@ -14,12 +14,16 @@ struct NowPlaying {
 
 enum class PollResult { kPlaying, kNothing, kRateLimited, kError };
 
-// Spotify Web API client using a refresh token obtained once on a computer
-// (see README). Refresh tokens rotated by Spotify are persisted to NVS.
+// Spotify Web API client for one account, using a refresh token obtained once
+// on a computer (see README). Refresh tokens rotated by Spotify are persisted
+// to NVS under prefsNamespace, so each account needs its own (max 15 chars).
 class SpotifyClient {
  public:
-  SpotifyClient(const char* clientId, const char* clientSecret, const char* seedRefreshToken,
-                int minImageEdge);
+  SpotifyClient(const char* label, const char* clientId, const char* clientSecret,
+                const char* seedRefreshToken, int minImageEdge, const char* prefsNamespace);
+
+  // Account name for logs and the preview page.
+  const char* label() const { return label_; }
 
   void begin();
   bool configured() const;
@@ -40,10 +44,12 @@ class SpotifyClient {
   PollResult requestNowPlaying(NowPlaying& out, bool allowRefresh);
   void storeRefreshToken(const String& token);
 
+  const char* label_;
   const char* clientId_;
   const char* clientSecret_;
   const char* seedRefreshToken_;
   int minImageEdge_;
+  const char* prefsNamespace_;
 
   String refreshToken_;
   String accessToken_;

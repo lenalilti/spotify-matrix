@@ -11,6 +11,7 @@ struct PlaybackSnapshot {
   bool isPlaying = false;
   String title;
   String artist;
+  String listener;  // account playing it; empty with a single account
 };
 
 // Health of the Spotify connection, shown on the preview page.

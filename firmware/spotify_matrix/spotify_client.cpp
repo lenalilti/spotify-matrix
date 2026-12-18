@@ -11,7 +11,6 @@ namespace {
 constexpr const char* kTokenUrl = "https://accounts.spotify.com/api/token";
 constexpr const char* kNowPlayingUrl =
     "https://api.spotify.com/v1/me/player/currently-playing?additional_types=track,episode";
-constexpr const char* kPrefsNamespace = "spotify";
 constexpr const char* kPrefsSeedHash = "seed_hash";
 constexpr const char* kPrefsRefresh = "refresh";
 constexpr uint32_t kHttpTimeoutMs = 10000;
@@ -63,12 +62,15 @@ String pickImageUrl(JsonArrayConst images, int minEdge) {
 
 }  // namespace
 
-SpotifyClient::SpotifyClient(const char* clientId, const char* clientSecret,
-                             const char* seedRefreshToken, int minImageEdge)
-    : clientId_(clientId),
+SpotifyClient::SpotifyClient(const char* label, const char* clientId, const char* clientSecret,
+                             const char* seedRefreshToken, int minImageEdge,
+                             const char* prefsNamespace)
+    : label_(label),
+      clientId_(clientId),
       clientSecret_(clientSecret),
       seedRefreshToken_(seedRefreshToken),
-      minImageEdge_(minImageEdge) {}
+      minImageEdge_(minImageEdge),
+      prefsNamespace_(prefsNamespace) {}
 
 void SpotifyClient::begin() {
   apiTls_.useBuiltinCACertBundle();
@@ -76,7 +78,7 @@ void SpotifyClient::begin() {
 
   // Prefer a token Spotify rotated earlier, unless a different one was flashed.
   Preferences prefs;
-  prefs.begin(kPrefsNamespace, false);
+  prefs.begin(prefsNamespace_, false);
   const uint32_t seedHash = hashString(seedRefreshToken_);
   if (prefs.getUInt(kPrefsSeedHash, 0) == seedHash && prefs.isKey(kPrefsRefresh)) {
     refreshToken_ = prefs.getString(kPrefsRefresh);
@@ -96,10 +98,10 @@ void SpotifyClient::storeRefreshToken(const String& token) {
   if (token.isEmpty() || token == refreshToken_) return;
   refreshToken_ = token;
   Preferences prefs;
-  prefs.begin(kPrefsNamespace, false);
+  prefs.begin(prefsNamespace_, false);
   prefs.putString(kPrefsRefresh, refreshToken_);
   prefs.end();
-  LOG("spotify: stored rotated refresh token");
+  LOG("spotify[%s]: stored rotated refresh token", label_);
 }
 
 bool SpotifyClient::refreshAccessToken() {
@@ -122,14 +124,14 @@ bool SpotifyClient::refreshAccessToken() {
   http.end();
 
   if (status != HTTP_CODE_OK) {
-    LOG("spotify: token refresh failed, HTTP %d: %s", status, body.c_str());
+    LOG("spotify[%s]: token refresh failed, HTTP %d: %s", label_, status, body.c_str());
     lastError_ = "token refresh failed, HTTP " + String(status);
     return false;
   }
 
   JsonDocument doc;
   if (deserializeJson(doc, body)) {
-    LOG("spotify: token response is not JSON");
+    LOG("spotify[%s]: token response is not JSON", label_);
     lastError_ = "token response is not JSON";
     return false;
   }
@@ -137,7 +139,7 @@ bool SpotifyClient::refreshAccessToken() {
   const uint32_t expiresInMs = (doc["expires_in"] | 3600) * 1000UL;
   accessExpiresAtMs_ = millis() + expiresInMs - kTokenSafetyMarginMs;
   storeRefreshToken(doc["refresh_token"] | "");
-  LOG("spotify: access token refreshed");
+  LOG("spotify[%s]: access token refreshed", label_);
   return !accessToken_.isEmpty();
 }
 
@@ -178,13 +180,13 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
     const long seconds = apiHttp_.header("Retry-After").toInt();
     retryAfterMs_ = (seconds > 0 ? seconds : kDefaultRetryAfterS) * 1000UL;
     apiHttp_.end();
-    LOG("spotify: HTTP 429, Retry-After %lu s", retryAfterMs_ / 1000UL);
+    LOG("spotify[%s]: HTTP 429, Retry-After %lu s", label_, retryAfterMs_ / 1000UL);
     return PollResult::kRateLimited;
   }
   const String body = apiHttp_.getString();
   apiHttp_.end();
   if (status != HTTP_CODE_OK) {
-    LOG("spotify: currently-playing HTTP %d: %s", status, body.c_str());
+    LOG("spotify[%s]: currently-playing HTTP %d: %s", label_, status, body.c_str());
     lastError_ = "currently-playing HTTP " + String(status);
     return PollResult::kError;
   }
@@ -210,7 +212,7 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
 
   JsonDocument doc;
   if (DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
-    LOG("spotify: JSON parse failed: %s", err.c_str());
+    LOG("spotify[%s]: JSON parse failed: %s", label_, err.c_str());
     lastError_ = String("JSON parse failed: ") + err.c_str();
     return PollResult::kError;
   }
