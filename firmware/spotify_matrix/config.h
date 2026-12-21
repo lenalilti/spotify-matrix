@@ -159,6 +159,10 @@
 #ifndef MATRIX_KARAOKE_MS_PER_CHAR
 #define MATRIX_KARAOKE_MS_PER_CHAR 70
 #endif
+// Largest LRCLIB reply read, in bytes; bigger ones are skipped (untrusted input).
+#ifndef MATRIX_LYRICS_MAX_BYTES
+#define MATRIX_LYRICS_MAX_BYTES (768 * 1024)
+#endif
 // Shifts lyrics in time; positive shows each line earlier, in ms.
 #ifndef MATRIX_KARAOKE_OFFSET_MS
 #define MATRIX_KARAOKE_OFFSET_MS 0

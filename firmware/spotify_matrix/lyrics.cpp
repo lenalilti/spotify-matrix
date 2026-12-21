@@ -16,6 +16,35 @@ constexpr uint32_t kHttpTimeoutMs = 15000;
 constexpr const char* kUserAgent = "spotify-matrix (ESP32 album art display)";
 // Search hits whose length differs more than this are a different recording.
 constexpr uint32_t kMaxDurationDiffMs = 3000;
+// LRCLIB is community-uploaded, so its responses are untrusted: a reply is
+// read only up to this many bytes, and an LRC line may carry this many time tags.
+constexpr size_t kMaxResponseBytes = MATRIX_LYRICS_MAX_BYTES;
+constexpr size_t kMaxTagsPerLine = 16;
+
+// Reads a stream up to a byte budget, then reports end of data.
+class LimitedStream : public Stream {
+ public:
+  LimitedStream(Stream& inner, size_t budget) : inner_(inner), left_(budget) {}
+  bool exhausted() const { return left_ == 0; }
+  int available() override { return left_ ? inner_.available() : 0; }
+  int read() override {
+    if (!left_) return -1;
+    const int c = inner_.read();
+    if (c >= 0) --left_;
+    return c;
+  }
+  size_t readBytes(char* buffer, size_t length) override {
+    const size_t n = inner_.readBytes(buffer, min(length, left_));
+    left_ -= n;
+    return n;
+  }
+  int peek() override { return left_ ? inner_.peek() : -1; }
+  size_t write(uint8_t) override { return 0; }
+
+ private:
+  Stream& inner_;
+  size_t left_;
+};
 
 String urlEncode(const String& value) {
   static const char* kHex = "0123456789ABCDEF";
@@ -72,14 +101,16 @@ void parseLine(const char* line, size_t len, Lyrics& out) {
     uint32_t ms;
     const size_t tagLen = close - (line + pos + 1);
     if (!parseTimeTag(line + pos + 1, tagLen, ms)) return;
-    times.push_back(ms);
+    if (times.size() < kMaxTagsPerLine) times.push_back(ms);
     pos = close - line + 1;
   }
   if (times.empty()) return;
   String text;
   text.concat(line + pos, len - pos);
   text.trim();
-  for (uint32_t ms : times) out.addLine(ms, 0, text);
+  // Repeats share one copy of the text.
+  if (!out.addLine(times[0], 0, text)) return;
+  for (size_t i = 1; i < times.size(); ++i) out.repeatLastLine(times[i]);
 }
 
 // A YAML scalar: plain, 'single-quoted' ('' is a quote) or "double-quoted"
@@ -136,7 +167,10 @@ struct PendingLine {
 // if any cannot be found, so the line falls back to an even sweep.
 void storeLine(PendingLine& pending, Lyrics& out) {
   if (!pending.open) return;
-  out.addLine(pending.startMs, pending.endMs, pending.text);
+  if (!out.addLine(pending.startMs, pending.endMs, pending.text)) {
+    pending = PendingLine();
+    return;
+  }
   int cursor = 0;
   for (const auto& [startMs, text] : pending.words) {
     if (text.isEmpty()) continue;
@@ -146,7 +180,10 @@ void storeLine(PendingLine& pending, Lyrics& out) {
       break;
     }
     cursor = at + text.length();
-    out.addWord({startMs, (uint16_t)at, (uint16_t)cursor});
+    if (!out.addWord({startMs, (uint16_t)at, (uint16_t)cursor})) {
+      out.dropWordsOfLastLine();
+      break;
+    }
   }
   pending = PendingLine();
 }
@@ -169,9 +206,19 @@ bool getJson(const String& url, JsonDocument& filter, JsonDocument& doc, int& st
     http.end();
     return false;
   }
+  if (http.getSize() > (int)kMaxResponseBytes) {
+    LOG("lyrics: reply of %d bytes is over MATRIX_LYRICS_MAX_BYTES, skipped", http.getSize());
+    http.end();
+    return false;
+  }
+  LimitedStream body(http.getStream(), kMaxResponseBytes);
   const DeserializationError err =
-      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+      deserializeJson(doc, body, DeserializationOption::Filter(filter));
   http.end();
+  if (body.exhausted()) {
+    LOG("lyrics: reply over MATRIX_LYRICS_MAX_BYTES, skipped");
+    return false;
+  }
   if (err) LOG("lyrics: JSON parse failed: %s", err.c_str());
   return !err;
 }
@@ -238,21 +285,37 @@ String Lyrics::textOf(const LyricLine& line) const {
   return text;
 }
 
-void Lyrics::addLine(uint32_t startMs, uint32_t endMs, const String& text) {
+bool Lyrics::addLine(uint32_t startMs, uint32_t endMs, const String& text) {
+  const size_t textLen = min<size_t>(text.length(), kMaxLineBytes);
+  if (lines.size() >= kMaxLines || text_.size() + textLen > kMaxTextBytes) return false;
   LyricLine line;
   line.startMs = startMs;
   line.endMs = endMs;
   line.textAt = text_.size();
-  line.textLen = min<size_t>(text.length(), UINT16_MAX);
+  line.textLen = textLen;
   line.wordAt = words.size();
-  text_.insert(text_.end(), text.c_str(), text.c_str() + line.textLen);
+  text_.insert(text_.end(), text.c_str(), text.c_str() + textLen);
   lines.push_back(line);
+  return true;
 }
 
-void Lyrics::addWord(const LyricWord& word) {
+bool Lyrics::repeatLastLine(uint32_t startMs) {
+  if (lines.empty() || lines.size() >= kMaxLines) return false;
+  LyricLine line = lines.back();
+  line.startMs = startMs;
+  line.wordAt = words.size();
+  line.wordCount = 0;
+  lines.push_back(line);
+  return true;
+}
+
+bool Lyrics::addWord(const LyricWord& word) {
+  // Words past the line's stored (possibly cut) text would point outside it.
+  if (words.size() >= kMaxWords || word.charEnd > lines.back().textLen) return false;
   words.push_back(word);
   ++lines.back().wordCount;
   wordTimed = true;
+  return true;
 }
 
 void Lyrics::dropWordsOfLastLine() {

@@ -36,9 +36,19 @@ class Lyrics {
   String textOf(const LyricLine& line) const;
   const LyricWord* wordsOf(const LyricLine& line) const { return words.data() + line.wordAt; }
 
-  // Building: append a line, then its words (in order), then sort.
-  void addLine(uint32_t startMs, uint32_t endMs, const String& text);
-  void addWord(const LyricWord& word);
+  // Limits on untrusted input: past them lines or words are dropped, which
+  // also bounds memory use.
+  static constexpr size_t kMaxLines = 1000;
+  static constexpr size_t kMaxLineBytes = 512;
+  static constexpr size_t kMaxTextBytes = 64 * 1024;
+  static constexpr size_t kMaxWords = 8000;
+
+  // Building: append a line, then its words (in order), then sort. Each
+  // returns false when a limit is reached and nothing was added.
+  bool addLine(uint32_t startMs, uint32_t endMs, const String& text);
+  // Another time the last line is sung; shares its text.
+  bool repeatLastLine(uint32_t startMs);
+  bool addWord(const LyricWord& word);
   void dropWordsOfLastLine();
   void sortLines();
 
