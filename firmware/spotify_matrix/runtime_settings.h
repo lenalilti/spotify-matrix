@@ -47,6 +47,11 @@ struct DisplayConfig {
   int8_t textX = 0;
   int8_t textY = 0;
   bool textDrift = false;
+  // Synced lyrics in place of the song name, when the song has them.
+  bool karaoke = false;
+  uint8_t karaokeStyle = 1;  // 0 over the record, 1 full screen, 2 full screen tilted
+  uint32_t karaokeColor = 0x40D0FF;  // full screen: colour sung words light up in, 0xRRGGBB
+  bool karaokeRandom = false;        // full screen: a new random colour for each line
   // Nothing playing: 0 empty record, 1 70s scenes, 2 blank, 3 fish tank,
   // 4 orange glow, 5 uploaded image, 6 Hanukkiah.
   uint8_t idleMode = 0;

@@ -52,8 +52,8 @@ EXPORTED_PREFIXES = ("MATRIX_", "WIFI_", "SPOTIFY_")
 HOST_ONLY_KEYS = {"MATRIX_UPLOAD_PORT", "MATRIX_FQBN", "MATRIX_MONITOR_BAUD", "MATRIX_OTA_HOST", "SPOTIFY_REDIRECT_URI"}
 # MATRIX_* values that must stay strings even if they look numeric.
 STRING_KEYS = {"MATRIX_HOSTNAME", "MATRIX_OTA_PASSWORD", "MATRIX_COLOR_ORDER", "MATRIX_SETUP_AP_SSID",
-               "MATRIX_SETUP_AP_PASSWORD"}
-NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
+               "MATRIX_SETUP_AP_PASSWORD", "MATRIX_LYRICS_URL"}
+NUMBER_RE = re.compile(r"^(-?\d+(\.\d+)?|0[xX][0-9a-fA-F]+)$")
 
 
 def read_env(path: Path) -> dict[str, str]:

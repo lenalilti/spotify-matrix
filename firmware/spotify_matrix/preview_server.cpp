@@ -68,9 +68,14 @@ select,input[type=number],input[type=text],input[type=password],textarea{backgro
     <label for="textX">Left / right <b id="textXValue"></b></label><input id="textX" type="range" step="1">
     <label for="textY">Down / up <b id="textYValue"></b></label><input id="textY" type="range" step="1">
     <label for="textDrift">Drift around</label><input id="textDrift" type="checkbox">
+    <label for="karaoke">Karaoke</label><input id="karaoke" type="checkbox">
+    <label for="karaokeStyle">Karaoke look</label><select id="karaokeStyle">
+      <option value="0">Lines over the record</option><option value="1">Full screen</option><option value="2">Full screen, tilted</option></select>
+    <label for="karaokeColor">Karaoke colour</label><input id="karaokeColor" type="color">
+    <label for="karaokeRandom">Random colour per line</label><input id="karaokeRandom" type="checkbox">
   </div>
   <div class="presets"><button id="centreText">Centre</button></div>
-  <div class="hint">Everything here applies to the song and to messages; messages always stay up until cleared. 0, 0 is the middle of the matrix. Text around the disc turns with the record instead of moving.</div>
+  <div class="hint">Everything here applies to the song and to messages; messages always stay up until cleared. 0, 0 is the middle of the matrix. Text around the disc turns with the record instead of moving. Karaoke shows synced lyrics from LRCLIB when the song has them, else the song name. Over the record: the current line with the next one dimmed. Full screen: lyrics wrap to the width, the sung line lights up and the next lines wait below; tilted puts them on a receding plane. Full screen uses the font and size above.</div>
 </section>
 
 <section class="tab" id="tab-idle">
@@ -148,7 +153,12 @@ select,input[type=number],input[type=text],input[type=password],textarea{backgro
 const c=document.getElementById('c'),g=c.getContext('2d'),t=document.getElementById('track');
 const rpm=document.getElementById('rpm'),rpmValue=document.getElementById('rpmValue');
 const fmt=v=>(+v).toFixed(1).replace(/\.0$/,'');
+// The board serves every open page from one small task, so the preview runs
+// at a modest rate (preview_fps from /status) and stops while hidden.
+let frameMs=100;
+const hiddenWaitMs=1000;
 async function frame(){
+  if(document.hidden){setTimeout(frame,hiddenWaitMs);return;}
   const start=performance.now();
   try{
     const b=new Uint8Array(await (await fetch('/frame')).arrayBuffer());
@@ -157,7 +167,7 @@ async function frame(){
     for(let i=0,j=0;i<b.length;i+=3,j+=4){img.data[j]=b[i];img.data[j+1]=b[i+1];img.data[j+2]=b[i+2];img.data[j+3]=255;}
     g.putImageData(img,0,0);
   }catch(e){}
-  setTimeout(frame,Math.max(0,33-(performance.now()-start)));
+  setTimeout(frame,Math.max(0,frameMs-(performance.now()-start)));
 }
 function spotifyText(s){
   const left=x=>{const h=Math.floor(x/3600),m=Math.floor(x%3600/60);return h?`${h}h ${m}m`:`${Math.max(1,m)}m`;};
@@ -170,8 +180,10 @@ function spotifyText(s){
   }
 }
 async function status(){
+  if(document.hidden){setTimeout(status,hiddenWaitMs);return;}
   try{
     const s=await (await fetch('/status')).json();
+    if(s.preview_fps>0)frameMs=1000/s.preview_fps;
     document.getElementById('perf').textContent=`panel ${s.fps.toFixed(0)} fps · draw ${s.render_ms.toFixed(1)} ms · output ${s.show_ms.toFixed(1)} ms`;
     t.textContent=s.title?`${s.playing?'▶':'⏸'} ${s.artist} — ${s.title}${s.listener?` · ${s.listener}`:''}`:spotifyText(s);
   }catch(e){t.textContent='offline';}
@@ -220,7 +232,7 @@ document.getElementById('restartBoard').onclick=async()=>{
 for(const f of panelFields){const el=document.getElementById(f);el.addEventListener('change',savePanel);}
 document.getElementById('brightness').addEventListener('input',e=>document.getElementById('brightValue').textContent=e.target.value);
 loadPanel();
-const displayFields=['showRim','idleMode','hanukkahNight','textMode','textShow','textContent','textFont','textPx','textX','textY','textDrift'];
+const displayFields=['showRim','idleMode','hanukkahNight','textMode','textShow','textContent','textFont','textPx','textX','textY','textDrift','karaoke','karaokeStyle','karaokeColor','karaokeRandom'];
 const signed=v=>v>0?`+${v}`:`${v}`;
 let displayState={};
 function showDisplay(d){
@@ -233,7 +245,7 @@ function showDisplay(d){
   document.getElementById('maxLines').textContent=d.maxLines;
   const msg=document.getElementById('message');if(document.activeElement!==msg)msg.value=d.message;
   for(const f of displayFields){const el=document.getElementById(f);
-    if(el.type==='checkbox')el.checked=!!d[f];else el.value=String(+d[f]);}
+    if(el.type==='checkbox')el.checked=!!d[f];else if(el.type==='color')el.value=d[f];else el.value=String(+d[f]);}
 }
 async function saveDisplay(){
   const body=new URLSearchParams();
@@ -358,6 +370,12 @@ void writeDisplay(JsonObject out, const DisplayConfig& d) {
   out["textX"] = d.textX;
   out["textY"] = d.textY;
   out["textDrift"] = d.textDrift;
+  out["karaoke"] = d.karaoke;
+  out["karaokeStyle"] = d.karaokeStyle;
+  char color[8];
+  snprintf(color, sizeof(color), "#%06lX", (unsigned long)d.karaokeColor);
+  out["karaokeColor"] = String(color);  // copied: color is a local buffer
+  out["karaokeRandom"] = d.karaokeRandom;
   out["maxTextOffset"] = DisplayConfig::kMaxTextOffset;
   out["maxLines"] = RecordText::kMaxLines;
   out["idleMode"] = d.idleMode;
@@ -518,6 +536,8 @@ void PreviewServer::sendStatus() {
   doc["title"] = snap.title;
   doc["artist"] = snap.artist;
   if (!snap.listener.isEmpty()) doc["listener"] = snap.listener;
+  doc["lyrics_lines"] = snap.lyrics ? snap.lyrics->lines.size() : 0;
+  doc["lyrics_word_timed"] = snap.lyrics && snap.lyrics->wordTimed;
   doc["has_art"] = (bool)snap.art;
   const SpotifyHealth health = state_.health();
   doc["spotify"] = spotifyLinkName(health.link);
@@ -531,6 +551,7 @@ void PreviewServer::sendStatus() {
   doc["rssi_dbm"] = WiFi.RSSI();
   doc["uptime_s"] = millis() / 1000;
   doc["free_heap"] = ESP.getFreeHeap();
+  doc["preview_fps"] = MATRIX_PREVIEW_FPS;
   doc["free_psram"] = ESP.getFreePsram();
 
   // Panel frame rate over the time since the previous /status call.
@@ -635,6 +656,15 @@ void PreviewServer::updateDisplay() {
   if (server_.hasArg("textX")) d.textX = offset("textX");
   if (server_.hasArg("textY")) d.textY = offset("textY");
   if (server_.hasArg("textDrift")) d.textDrift = server_.arg("textDrift").toInt();
+  if (server_.hasArg("karaoke")) d.karaoke = server_.arg("karaoke").toInt();
+  if (server_.hasArg("karaokeStyle")) d.karaokeStyle = server_.arg("karaokeStyle").toInt();
+  if (server_.hasArg("karaokeColor")) {
+    // "#RRGGBB" from the page's colour picker; the # is optional.
+    String hex = server_.arg("karaokeColor");
+    if (hex.startsWith("#")) hex.remove(0, 1);
+    d.karaokeColor = strtoul(hex.c_str(), nullptr, 16);
+  }
+  if (server_.hasArg("karaokeRandom")) d.karaokeRandom = server_.arg("karaokeRandom").toInt();
   if (server_.hasArg("idleMode")) d.idleMode = server_.arg("idleMode").toInt();
   if (server_.hasArg("hanukkahNight")) d.hanukkahNight = server_.arg("hanukkahNight").toInt();
   if (server_.hasArg("message")) server_.arg("message").toCharArray(d.message, sizeof(d.message));

@@ -32,6 +32,7 @@ struct PollerContext {
   std::vector<Account> accounts;  // priority order
   PlaybackState* state;
   PollIntervals intervals;
+  std::function<bool()> wantLyrics;
 };
 
 bool isDue(const Account& account) {
@@ -165,6 +166,8 @@ void pollerTask(void* arg) {
 
   String currentKey, currentUrl;
   ArtImagePtr currentArt;
+  String lyricsKey;  // song the lyrics below were looked up for
+  LyricsPtr currentLyrics;
   int consecutiveFailures = 0;  // reset by a good poll or a Wi-Fi reconnect
 
   for (;;) {
@@ -201,14 +204,24 @@ void pollerTask(void* arg) {
           currentUrl = now.imageUrl;
         }
       }
+      if (now.key != lyricsKey) currentLyrics = nullptr;
+      // Looked up once per song, also when it has none, so misses aren't retried.
+      if (now.isTrack && now.key != lyricsKey && ctx.wantLyrics()) {
+        closeConnectionsExcept(ctx, nullptr);
+        currentLyrics = fetchLyrics(now.title, now.artist, now.album, now.durationMs);
+        lyricsKey = now.key;
+      }
       const String listener = named ? shown->client->label() : "";
-      ctx.state->set({currentArt, now.isPlaying, now.title, now.artist, listener});
+      ctx.state->set({currentArt, now.isPlaying, now.title, now.artist, listener,
+                      ctx.wantLyrics() ? currentLyrics : nullptr, now.progressMs,
+                      now.receivedAtMs});
       const String prefix = named ? String("[") + listener + "] " : String();
       logStatusChange(prefix + (now.isPlaying ? "playing " : "paused ") + now.artist + " - " +
                       now.title);
     } else {
-      currentKey = currentUrl = "";
+      currentKey = currentUrl = lyricsKey = "";
       currentArt = nullptr;
+      currentLyrics = nullptr;
       ctx.state->set({});
       logStatusChange("no currently playing item");
     }
@@ -229,9 +242,9 @@ void pollerTask(void* arg) {
 }  // namespace
 
 void startSpotifyPoller(std::vector<SpotifyClient*> accounts, PlaybackState& state,
-                        const PollIntervals& intervals) {
+                        const PollIntervals& intervals, std::function<bool()> wantLyrics) {
   if (accounts.empty()) return;
-  auto* ctx = new PollerContext{{}, &state, intervals};
+  auto* ctx = new PollerContext{{}, &state, intervals, std::move(wantLyrics)};
   const uint32_t nowMs = millis();  // boot counts as recent activity
   for (SpotifyClient* client : accounts) {
     LOG("spotify: polling account \"%s\"", client->label());

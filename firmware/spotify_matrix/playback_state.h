@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "album_art.h"
+#include "lyrics.h"
 
 struct PlaybackSnapshot {
   ArtImagePtr art;  // nullptr = nothing to show
@@ -12,6 +13,14 @@ struct PlaybackSnapshot {
   String title;
   String artist;
   String listener;  // account playing it; empty with a single account
+  LyricsPtr lyrics;           // synced lyrics, nullptr if none or not wanted
+  uint32_t progressMs = 0;    // position when Spotify answered...
+  uint32_t progressAtMs = 0;  // ...at this millis()
+
+  // Current position, counted forward from the last poll while playing.
+  uint32_t positionMs() const {
+    return progressMs + (isPlaying ? millis() - progressAtMs : 0);
+  }
 };
 
 // Health of the Spotify connection, shown on the preview page.

@@ -47,6 +47,11 @@
 #ifndef MATRIX_PREVIEW_ENABLED
 #define MATRIX_PREVIEW_ENABLED 1
 #endif
+// Live preview rate on the web page, per open page. Each frame is a request
+// to the board, so keep it modest when several phones have the page open.
+#ifndef MATRIX_PREVIEW_FPS
+#define MATRIX_PREVIEW_FPS 10
+#endif
 // Password for firmware updates over Wi-Fi (POST /update); empty disables OTA.
 #ifndef MATRIX_OTA_PASSWORD
 #define MATRIX_OTA_PASSWORD ""
@@ -129,6 +134,34 @@
 #endif
 #ifndef MATRIX_TEXT_DRIFT_PX_S
 #define MATRIX_TEXT_DRIFT_PX_S 6
+#endif
+// Karaoke: 1 = synced lyrics instead of the song name (page switch overrides).
+#ifndef MATRIX_KARAOKE
+#define MATRIX_KARAOKE 0
+#endif
+// LRCLIB server the lyrics come from.
+#ifndef MATRIX_LYRICS_URL
+#define MATRIX_LYRICS_URL "https://lrclib.net"
+#endif
+// Karaoke look: 0 = lines over the record, 1 = full screen, 2 = full screen tilted.
+#ifndef MATRIX_KARAOKE_STYLE
+#define MATRIX_KARAOKE_STYLE 1
+#endif
+// Full screen: colour the sung words light up in (0xRRGGBB), or 1 = a random
+// colour per line (both default only; the page overrides), and how long each
+// character takes to light up (capped by the time until the next line).
+#ifndef MATRIX_KARAOKE_COLOR
+#define MATRIX_KARAOKE_COLOR 0x40D0FF
+#endif
+#ifndef MATRIX_KARAOKE_RANDOM_COLOR
+#define MATRIX_KARAOKE_RANDOM_COLOR 0
+#endif
+#ifndef MATRIX_KARAOKE_MS_PER_CHAR
+#define MATRIX_KARAOKE_MS_PER_CHAR 70
+#endif
+// Shifts lyrics in time; positive shows each line earlier, in ms.
+#ifndef MATRIX_KARAOKE_OFFSET_MS
+#define MATRIX_KARAOKE_OFFSET_MS 0
 #endif
 // Most lines a message shows; each line break starts a new one.
 #ifndef MATRIX_TEXT_MAX_LINES

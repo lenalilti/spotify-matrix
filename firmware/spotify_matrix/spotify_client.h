@@ -9,7 +9,12 @@ struct NowPlaying {
   String imageUrl;  // best-fitting cover image
   String title;
   String artist;
+  String album;              // empty for podcast episodes
+  bool isTrack = false;      // false for podcast episodes
   bool isPlaying = false;
+  uint32_t progressMs = 0;   // position in the item when the response arrived
+  uint32_t durationMs = 0;
+  uint32_t receivedAtMs = 0; // millis() when the response arrived
 };
 
 enum class PollResult { kPlaying, kNothing, kRateLimited, kError };
@@ -40,7 +45,9 @@ class SpotifyClient {
   void closeConnection() { apiTls_.stop(); }
 
  private:
+  // Refreshes the access token, retrying once if the request never left the board.
   bool refreshAccessToken();
+  bool requestToken();
   PollResult requestNowPlaying(NowPlaying& out, bool allowRefresh);
   void storeRefreshToken(const String& token);
 
@@ -58,6 +65,7 @@ class SpotifyClient {
   String lastError_;
   uint32_t apiCalls_ = 0;
   uint32_t tokenCalls_ = 0;
+  bool lastTokenUnreached_ = false;  // last token request failed before reaching Spotify
 
   NetworkClientSecure apiTls_;  // kept alive between polls
   HTTPClient apiHttp_;

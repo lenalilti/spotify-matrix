@@ -4,6 +4,8 @@
 
 #include <vector>
 
+#include "psram_alloc.h"
+
 // One line of text rendered once into an 8-bit coverage bitmap that
 // renderers can sample as it scrolls. Any font can be drawn at any capital
 // height: pixel fonts at their native height stay crisp, other sizes are
@@ -37,5 +39,5 @@ class TextLayer {
   int width_ = 0;
   int height_ = kDefaultHeight;
   bool rtl_ = false;
-  std::vector<uint8_t> alpha_;  // width_ x height_, row-major
+  PsramVector<uint8_t> alpha_;  // width_ x height_, row-major; PSRAM spares internal RAM
 };

@@ -32,6 +32,10 @@ constexpr const char* kKeyTextPx = "d_px";
 constexpr const char* kKeyTextX = "d_tx";
 constexpr const char* kKeyTextY = "d_ty";
 constexpr const char* kKeyTextDrift = "d_drift";
+constexpr const char* kKeyKaraoke = "d_karaoke";
+constexpr const char* kKeyKaraokeStyle = "d_kstyle";
+constexpr const char* kKeyKaraokeColor = "d_kcolor";
+constexpr const char* kKeyKaraokeRandom = "d_krandom";
 constexpr const char* kKeyIdleMode = "d_idle";
 constexpr const char* kKeyMessage = "d_msg";
 constexpr const char* kKeyHanukkahNight = "d_night";
@@ -42,12 +46,15 @@ constexpr uint8_t kTextModeBox = 4;
 constexpr uint8_t kTextShowBriefly = 1;
 constexpr uint8_t kTextContentCount = 3;
 constexpr uint8_t kIdleModeCount = 7;
+constexpr uint8_t kKaraokeStyleCount = 3;
 
 DisplayConfig sanitize(DisplayConfig c) {
   if (c.textMode >= kTextModeCount) c.textMode = 0;
   if (c.textContent >= kTextContentCount) c.textContent = 0;
   if (c.textShow >= kTextShowCount) c.textShow = 0;
   if (c.idleMode >= kIdleModeCount) c.idleMode = 0;
+  if (c.karaokeStyle >= kKaraokeStyleCount) c.karaokeStyle = 0;
+  c.karaokeColor &= 0xFFFFFF;
   c.hanukkahNight = constrain(c.hanukkahNight, 1, 8);
   if (c.textFont >= TextLayer::fontCount()) c.textFont = 0;
   c.textPx = constrain(c.textPx, TextLayer::kMinCapPx, TextLayer::kMaxCapPx);
@@ -137,6 +144,10 @@ void RuntimeSettings::begin() {
   d.textX = prefs.getChar(kKeyTextX, MATRIX_TEXT_X);
   d.textY = prefs.getChar(kKeyTextY, MATRIX_TEXT_Y);
   d.textDrift = prefs.getBool(kKeyTextDrift, MATRIX_TEXT_DRIFT);
+  d.karaoke = prefs.getBool(kKeyKaraoke, MATRIX_KARAOKE);
+  d.karaokeStyle = prefs.getUChar(kKeyKaraokeStyle, MATRIX_KARAOKE_STYLE);
+  d.karaokeColor = prefs.getUInt(kKeyKaraokeColor, MATRIX_KARAOKE_COLOR);
+  d.karaokeRandom = prefs.getBool(kKeyKaraokeRandom, MATRIX_KARAOKE_RANDOM_COLOR);
   d.idleMode = prefs.getUChar(kKeyIdleMode, MATRIX_IDLE_MODE);
   d.hanukkahNight = prefs.getUChar(kKeyHanukkahNight, MATRIX_HANUKKAH_NIGHT);
   prefs.getString(kKeyMessage, "").toCharArray(d.message, sizeof(d.message));
@@ -224,12 +235,16 @@ DisplayConfig RuntimeSettings::setDisplay(DisplayConfig config) {
   prefs.putChar(kKeyTextX, config.textX);
   prefs.putChar(kKeyTextY, config.textY);
   prefs.putBool(kKeyTextDrift, config.textDrift);
+  prefs.putBool(kKeyKaraoke, config.karaoke);
+  prefs.putUChar(kKeyKaraokeStyle, config.karaokeStyle);
+  prefs.putUInt(kKeyKaraokeColor, config.karaokeColor);
+  prefs.putBool(kKeyKaraokeRandom, config.karaokeRandom);
   prefs.putUChar(kKeyIdleMode, config.idleMode);
   prefs.putUChar(kKeyHanukkahNight, config.hanukkahNight);
   prefs.putString(kKeyMessage, config.message);
   prefs.end();
-  LOG("settings: display rim %d, text mode %u, show %u, content %u, font %u, %u px, at %d,%d, drift %d",
+  LOG("settings: display rim %d, text mode %u, show %u, content %u, font %u, %u px, at %d,%d, drift %d, karaoke %d",
       config.showRim, config.textMode, config.textShow, config.textContent, config.textFont, config.textPx,
-      config.textX, config.textY, config.textDrift);
+      config.textX, config.textY, config.textDrift, config.karaoke);
   return config;
 }

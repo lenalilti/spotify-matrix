@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <base64.h>
+#include <esp_heap_caps.h>
 
 #include "log.h"
 
@@ -16,6 +17,10 @@ constexpr const char* kPrefsRefresh = "refresh";
 constexpr uint32_t kHttpTimeoutMs = 10000;
 constexpr uint32_t kTokenSafetyMarginMs = 60 * 1000;
 constexpr uint32_t kDefaultRetryAfterS = 5;
+// A token request that fails before reaching Spotify (no HTTP status, e.g. no
+// internal RAM for the TLS handshake) is retried once after this pause. It
+// sent nothing to Spotify, so it costs nothing against the rate limit.
+constexpr uint32_t kConnectRetryMs = 3000;
 
 // FNV-1a: detects when a new refresh token was flashed, without storing it twice.
 uint32_t hashString(const char* s) {
@@ -105,6 +110,16 @@ void SpotifyClient::storeRefreshToken(const String& token) {
 }
 
 bool SpotifyClient::refreshAccessToken() {
+  if (requestToken()) return true;
+  if (!lastTokenUnreached_) return false;
+  LOG("spotify[%s]: token request never reached Spotify, retrying in %lu ms", label_,
+      (unsigned long)kConnectRetryMs);
+  delay(kConnectRetryMs);
+  return requestToken();
+}
+
+bool SpotifyClient::requestToken() {
+  lastTokenUnreached_ = false;
   NetworkClientSecure tls;
   tls.useBuiltinCACertBundle();
   HTTPClient http;
@@ -124,8 +139,14 @@ bool SpotifyClient::refreshAccessToken() {
   http.end();
 
   if (status != HTTP_CODE_OK) {
-    LOG("spotify[%s]: token refresh failed, HTTP %d: %s", label_, status, body.c_str());
+    // Negative status: the connection failed, usually for lack of internal RAM.
+    lastTokenUnreached_ = status < 0;
+    LOG("spotify[%s]: token refresh failed, HTTP %d (%s): %s, internal heap %u, largest block %u",
+        label_, status, HTTPClient::errorToString(status).c_str(), body.c_str(),
+        (unsigned)ESP.getFreeHeap(),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     lastError_ = "token refresh failed, HTTP " + String(status);
+    if (status < 0) lastError_ += " (" + HTTPClient::errorToString(status) + ")";
     return false;
   }
 
@@ -168,6 +189,7 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
 
   ++apiCalls_;
   const int status = apiHttp_.GET();
+  const uint32_t receivedAtMs = millis();
   if (status == HTTP_CODE_NO_CONTENT) {
     apiHttp_.end();
     return PollResult::kNothing;
@@ -194,11 +216,14 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
   // Keep only the fields we use; the full response carries large market lists.
   JsonDocument filter;
   filter["is_playing"] = true;
+  filter["progress_ms"] = true;
   JsonObject item = filter["item"].to<JsonObject>();
   item["id"] = true;
   item["uri"] = true;
   item["type"] = true;
   item["name"] = true;
+  item["duration_ms"] = true;
+  item["album"]["name"] = true;
   item["artists"][0]["name"] = true;
   item["show"]["name"] = true;
   // to<JsonObject>() creates the nested path; a plain JsonVariant would stay unlinked.
@@ -233,6 +258,11 @@ PollResult SpotifyClient::requestNowPlaying(NowPlaying& out, bool allowRefresh) 
   if (out.key.isEmpty()) out.key = out.imageUrl;
   out.title = track["name"] | "";
   out.artist = isTrack ? (track["artists"][0]["name"] | "") : (track["show"]["name"] | "");
+  out.album = isTrack ? (track["album"]["name"] | "") : "";
+  out.isTrack = isTrack;
   out.isPlaying = doc["is_playing"] | false;
+  out.progressMs = doc["progress_ms"] | 0;
+  out.durationMs = track["duration_ms"] | 0;
+  out.receivedAtMs = receivedAtMs;
   return PollResult::kPlaying;
 }

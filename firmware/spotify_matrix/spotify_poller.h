@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "playback_state.h"
@@ -19,6 +20,7 @@ struct PollIntervals {
 // the track changes, and publishes the result and link health to state.
 // Accounts are in priority order: while one is playing, the ones after it are
 // not polled and the first account playing is shown. With nothing playing,
-// the first paused item is shown.
+// the first paused item is shown. Synced lyrics are looked up for each new
+// song while wantLyrics() returns true.
 void startSpotifyPoller(std::vector<SpotifyClient*> accounts, PlaybackState& state,
-                        const PollIntervals& intervals);
+                        const PollIntervals& intervals, std::function<bool()> wantLyrics);

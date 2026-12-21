@@ -7,6 +7,7 @@
 #include "frame_presenter.h"
 #include "idle_image.h"
 #include "idle_scene.h"
+#include "karaoke_view.h"
 #include "log.h"
 #include "matrix_output.h"
 #include "playback_state.h"
@@ -47,6 +48,7 @@ IdleImage idleImage;
 WifiLink wifi;
 PreviewServer preview(playback, settings, idleImage, wifi);
 FramePresenter presenter(matrix, settings, preview);
+KaraokeView karaokeView;
 
 constexpr int kMaxLines = RecordText::kMaxLines;
 // Joins message lines when they share one line around the disc.
@@ -54,6 +56,7 @@ constexpr const char* kRingLineSeparator = "   ";
 
 TextLayer textLines[kMaxLines];  // box: title then artist; messages: one per line
 float lineScrollPx[kMaxLines] = {};
+float lineScrollPxS[kMaxLines] = {};  // scroll speed per line; 0 = MATRIX_TEXT_SCROLL_PX_S
 int lineCount = 0;
 
 float angleDeg = 0.0f;
@@ -101,8 +104,8 @@ void advanceScroll(float elapsedMs) {
   if (millis() - textShownMs < MATRIX_TEXT_SCROLL_DELAY_MS) return;
   for (int i = 0; i < lineCount; ++i) {
     if (textLines[i].empty()) continue;
-    lineScrollPx[i] = fmodf(lineScrollPx[i] + MATRIX_TEXT_SCROLL_PX_S * elapsedMs / 1000.0f,
-                            textLines[i].period());
+    const float pxPerS = lineScrollPxS[i] > 0 ? lineScrollPxS[i] : MATRIX_TEXT_SCROLL_PX_S;
+    lineScrollPx[i] = fmodf(lineScrollPx[i] + pxPerS * elapsedMs / 1000.0f, textLines[i].period());
   }
 }
 
@@ -133,16 +136,55 @@ void setLines(const String* lines, int count, const DisplayConfig& display) {
   }
 }
 
+// Karaoke applies while on and the song has synced lyrics.
+bool karaokeActive(const DisplayConfig& display, const PlaybackSnapshot& snap) {
+  return display.karaoke && snap.lyrics && !snap.lyrics->lines.empty();
+}
+
+// DisplayConfig::karaokeStyle values.
+enum KaraokeStyle : uint8_t { kKaraokeOverRecord = 0, kKaraokeFull = 1, kKaraokeTilted = 2 };
+
+int32_t karaokePositionMs(const PlaybackSnapshot& snap) {
+  return (int32_t)snap.positionMs() + MATRIX_KARAOKE_OFFSET_MS;
+}
+
+// Karaoke: the line playing now, then the next one (dimmed). A long line
+// scrolls fast enough to come round within its time. Returns the line count.
+int karaokeLines(const PlaybackSnapshot& snap, TextPlacement placement, String* out) {
+  const Lyrics& lyrics = *snap.lyrics;
+  const PsramVector<LyricLine>& lines = lyrics.lines;
+  const int32_t positionMs = karaokePositionMs(snap);
+  const int index = snap.lyrics->indexAt(max<int32_t>(positionMs, 0));
+  out[0] = index >= 0 ? lyrics.textOf(lines[index]) : String();
+  out[1] = index + 1 < (int)lines.size() ? lyrics.textOf(lines[index + 1]) : String();
+
+  lineScrollPxS[0] = 0;
+  if (index >= 0 && index + 1 < (int)lines.size()) {
+    const float lineS = (lines[index + 1].startMs - lines[index].startMs) / 1000.0f -
+                        MATRIX_TEXT_SCROLL_DELAY_MS / 1000.0f;
+    if (lineS > 0) lineScrollPxS[0] = textLines[0].period() / lineS;
+  }
+  // Around the disc only one line fits; show the next one during gaps.
+  if (placement == TextPlacement::kAroundDisc) {
+    if (out[0].isEmpty()) out[0] = out[1];
+    return 1;
+  }
+  return 2;
+}
+
 // What to show: a message (one line per line break, or joined around the
-// disc), else the song as title over artist in the box, or one line.
+// disc), else karaoke lyrics, else the song as title over artist in the box,
+// or one line.
 int buildLines(const DisplayConfig& display, const PlaybackSnapshot& snap, TextPlacement placement,
                String* out) {
+  for (float& speed : lineScrollPxS) speed = 0;
   if (display.message[0] != '\0') {
     const int count = splitLines(String(display.message), out, kMaxLines);
     if (placement != TextPlacement::kAroundDisc) return count;
     for (int i = 1; i < count; ++i) out[0] += kRingLineSeparator + out[i];
     return 1;
   }
+  if (karaokeActive(display, snap)) return karaokeLines(snap, placement, out);
   if (placement == TextPlacement::kPopup) {
     out[0] = snap.title;
     out[1] = snap.artist;
@@ -183,6 +225,7 @@ void renderIdleBackground(const DisplayConfig& display) {
 void renderWifiSetup(const DisplayConfig& display) {
   frame.fill({0, 0, 0});
   const String lines[] = {"Wi-Fi: " + wifi.setupSsid(), "Password " + wifi.setupPassword()};
+  for (float& speed : lineScrollPxS) speed = 0;
   setLines(lines, 2, display);
   RecordStyle style;
   style.text = TextPlacement::kPopup;
@@ -212,8 +255,24 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
 
   const PlaybackSnapshot snap = playback.get();
   const bool hasMessage = display.message[0] != '\0';
-  // A message needs somewhere to show; the band is the plainest fallback.
-  if (hasMessage && style.text == TextPlacement::kOff) style.text = TextPlacement::kBandOverDisc;
+  const bool karaoke = !hasMessage && karaokeActive(display, snap);
+  // Full-screen karaoke replaces the record and the song text.
+  if (karaoke && display.karaokeStyle != kKaraokeOverRecord) {
+    KaraokeView::Style style;
+    style.font = display.textFont;
+    style.capPx = display.textPx;
+    style.tilted = display.karaokeStyle == kKaraokeTilted;
+    style.litColor = {(uint8_t)(display.karaokeColor >> 16), (uint8_t)(display.karaokeColor >> 8),
+                      (uint8_t)display.karaokeColor};
+    style.randomColor = display.karaokeRandom;
+    karaokeView.render(snap.lyrics, karaokePositionMs(snap), elapsedMs, style, frame);
+    lastPlacement = TextPlacement::kOff;  // re-show the song name afterwards
+    return;
+  }
+  // Messages and lyrics need somewhere to show; the band is the plainest fallback.
+  if ((hasMessage || karaoke) && style.text == TextPlacement::kOff) {
+    style.text = TextPlacement::kBandOverDisc;
+  }
   // Idle screens without a record have nothing to put the strip or ring around.
   const bool onRecord = snap.art || display.idleMode == kIdleEmptyRecord;
   if (!onRecord && (style.text == TextPlacement::kStripBelow ||
@@ -246,8 +305,11 @@ void renderNextFrame(float elapsedMs, const PanelConfig& panel) {
   lastPlacement = style.text;
 
   RecordText text = recordText(display);
-  text.dimAfterFirst = style.text == TextPlacement::kPopup && !hasMessage;
-  if (display.textShow == kShowBriefly) briefAnimation(millis() - textShownMs, hasMessage, text);
+  text.dimAfterFirst = karaoke || (style.text == TextPlacement::kPopup && !hasMessage);
+  // Messages and lyrics stay up; each lyric line still fades in.
+  if (display.textShow == kShowBriefly) {
+    briefAnimation(millis() - textShownMs, hasMessage || karaoke, text);
+  }
   if (onRecord) {
     renderRecord(snap.art.get(), angleDeg, style, text, frame);
   } else {
@@ -287,7 +349,8 @@ void setup() {
   if (!accounts.empty()) {
     startSpotifyPoller(accounts, playback,
                        {MATRIX_POLL_SECONDS * 1000UL, MATRIX_IDLE_POLL_SECONDS * 1000UL,
-                        MATRIX_SLEEP_POLL_SECONDS * 1000UL, MATRIX_SLEEP_AFTER_SECONDS * 1000UL});
+                        MATRIX_SLEEP_POLL_SECONDS * 1000UL, MATRIX_SLEEP_AFTER_SECONDS * 1000UL},
+                       [] { return settings.display().karaoke; });
   } else {
     LOG("spotify: credentials missing in .env (client id/secret/refresh token), showing idle");
     playback.setHealth({SpotifyLink::kError, "credentials missing in .env"});
